@@ -659,3 +659,26 @@ aside {
     gap: 8px;
   }
 }
+#randomId {
+  float: right;
+  padding: 0;
+  color: var(--accent);
+  font-size: 13px;
+}
+#global small,
+#publicNotice {
+  color: #abdcca;
+}
+#publicNotice {
+  background: #172729;
+}
+#room {
+  color: #c6a9ff;
+  text-decoration: underline;
+}
+#publish button {
+  background: var(--accent);
+}
+.setting select {
+  max-width: 56%;
+}
