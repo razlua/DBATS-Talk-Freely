@@ -50,12 +50,17 @@ export const messageFields = (m) => [
   m.enc,
   m.ct,
 ];
-export function signedRequest(user, op, data = {}) {
+export function signedRequest(
+  user,
+  op,
+  data = {},
+  nonce = crypto.randomUUID(),
+) {
   const r = {
     id: user.id,
     op,
     data,
-    nonce: crypto.randomUUID(),
+    nonce,
     ts: Date.now(),
   };
   return { ...r, sig: sign(user.sk, ...requestFields(r)) };

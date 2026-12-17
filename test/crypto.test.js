@@ -57,3 +57,42 @@ test("no key substitution, impersonation, ciphertext alteration, replay or block
   assert.equal(b.keys.length, 0);
   await assert.rejects(receive(b, peer(a), m));
 });
+
+import { encryptPost, decryptPost, roomSecret } from "../src/room.js";
+test("room posts require the correct secret, author and message ID", async () => {
+  const secret = roomSecret(),
+    mid = crypto.randomUUID();
+  const body = await encryptPost(secret, "alice", mid, "hidden 👋");
+  const post = { author: "alice", mid, body };
+  assert(!body.includes("hidden"));
+  assert.equal(await decryptPost(secret, post), "hidden 👋");
+  await assert.rejects(decryptPost(roomSecret(), post));
+  await assert.rejects(decryptPost(secret, { ...post, author: "other" }));
+  await assert.rejects(
+    decryptPost(secret, { ...post, mid: crypto.randomUUID() }),
+  );
+  await assert.rejects(decryptPost(secret, { ...post, body: "plaintext" }));
+  await assert.rejects(encryptPost(secret, "alice", mid, "x".repeat(341)));
+});
+test("padded messages have equal length and encrypted read receipts update only the sender's matching DM", async () => {
+  const a = { ...identity("alice"), approved: true, padded: true },
+    b = { ...identity("bob"), approved: true, receipts: true };
+  a.keys.push(await prekey(a));
+  b.keys.push(await prekey(b), await prekey(b));
+  const m = await seal(a, b, b.keys[0].public, "hi");
+  const other = await seal(a, b, b.keys[1].public, "x".repeat(4000));
+  assert.equal(m.ct.length, other.ct.length);
+  await receive(b, a, m);
+  assert.equal(b.messages[0].text, "hi");
+  assert(b.messages[0].receiptPending);
+  a.messages.push(
+    { peer: "bob", mine: true, mid: m.mid },
+    { peer: "eve", mine: true, mid: m.mid },
+  );
+  const receipt = await seal(b, a, a.keys[0].public, { read: [m.mid] });
+  assert(!JSON.stringify(receipt).includes(m.mid));
+  assert.equal(await receive(a, b, receipt), "receipt");
+  assert(a.messages[0].read);
+  assert(!a.messages[1].read);
+  assert.equal(a.messages.length, 2);
+});

@@ -67,7 +67,7 @@ async function handle(req, db) {
   if (op === "globalRead") {
     const rows = await sql(
       `SELECT mid,author,body,created FROM global_posts g
-      WHERE created>? AND body<>'' AND NOT EXISTS (SELECT 1 FROM contacts WHERE owner=? AND peer=g.author AND state='blocked')
+      WHERE created>? AND body LIKE 'LC1.%' AND NOT EXISTS (SELECT 1 FROM contacts WHERE owner=? AND peer=g.author AND state='blocked')
       ORDER BY created DESC,rowid DESC LIMIT 50`,
       Date.now() - 86400000,
       id,
@@ -78,9 +78,11 @@ async function handle(req, db) {
     check(
       d.public === true &&
         typeof d.text === "string" &&
-        d.text.trim() &&
+        /^LC1\.[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]+={0,2}$/.test(d.text) &&
         d.text.length <= 500,
     );
+    const length = binary(d.text.split(".")[2]).length;
+    check(length >= 17 && length <= 356);
     const now = Date.now();
     const [post] = await db.batch([
       sql(
@@ -94,11 +96,7 @@ async function handle(req, db) {
       ),
       sql("DELETE FROM global_posts WHERE created<=?", now - 86400000),
     ]);
-    check(
-      post.meta.changes > 0,
-      429,
-      "Wait five seconds between public posts.",
-    );
+    check(post.meta.changes > 0, 429, "Wait five seconds between room posts.");
     return { ok: true };
   }
   if (op === "globalRemove") {
@@ -106,7 +104,7 @@ async function handle(req, db) {
     check(
       await changed(
         sql(
-          "UPDATE global_posts SET body='' WHERE mid=? AND author=? AND body<>''",
+          "UPDATE global_posts SET body='' WHERE mid=? AND author=? AND body LIKE 'LC1.%'",
           d.mid,
           id,
         ),
@@ -212,7 +210,7 @@ async function handle(req, db) {
     check(
       key,
       409,
-      "Waiting for approval or fresh keys. Ask your contact to unlock DBATSF.",
+      "Waiting for approval or fresh keys. Ask your contact to unlock LurkChat.",
     );
     return key;
   }
@@ -255,7 +253,7 @@ async function handle(req, db) {
 export default {
   async fetch(req, env) {
     const origin = req.headers.get("Origin");
-    if (new URL(req.url).pathname !== "/api")
+    if (new URL(req.url).pathname !== (env.API_PATH || "/api"))
       return new Response(null, { status: 404 });
     if (origin && origin !== env.APP_ORIGIN)
       return new Response(null, { status: 403 });

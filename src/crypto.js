@@ -58,6 +58,33 @@ export async function prekey(user) {
 function context(m) {
   return pack("hpke", m.from, m.to, m.mid, m.tag);
 }
+// 0xff cannot start a valid legacy UTF-8 message. Packet headers and random
+// padding remain inside the authenticated HPKE ciphertext.
+function payload(text, padded) {
+  const receipt = typeof text !== "string";
+  const data = utf(receipt ? JSON.stringify(text.read) : text);
+  if (!padded && !receipt) return data;
+  const out = random(padded ? 16000 : 2048);
+  out[0] = 255;
+  out[1] = receipt ? 2 : 1;
+  new DataView(out.buffer).setUint16(2, data.length);
+  out.set(data, 4);
+  return out;
+}
+function unpack(pt) {
+  const data = new Uint8Array(pt);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  if (data[0] !== 255) return { text: decoder.decode(data) };
+  const len = new DataView(pt).getUint16(2);
+  if (len > data.length - 4) throw Error("Invalid packet");
+  const body = decoder.decode(data.subarray(4, 4 + len));
+  if (data[1] === 1) return { text: body };
+  if (data[1] !== 2) throw Error("Unknown packet");
+  const read = JSON.parse(body);
+  if (!Array.isArray(read) || read.length > 32 || !read.every(uuid))
+    throw Error("Invalid receipt");
+  return { read };
+}
 export async function seal(user, peer, key, text) {
   if (
     !peer.approved ||
@@ -78,7 +105,7 @@ export async function seal(user, peer, key, text) {
   };
   const { enc, ct } = await suite.seal(
     { recipientPublicKey, info: context(m) },
-    utf(text),
+    payload(text, user.padded),
   );
   m.enc = encode(enc);
   m.ct = encode(ct);
@@ -104,7 +131,15 @@ export async function receive(user, peer, m) {
     { recipientKey, enc: decode(m.enc, 1120), info: context(m) },
     decode(m.ct),
   );
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(pt);
+  const { text, read } = unpack(pt);
+  if (read) {
+    user.keys = user.keys.filter((k) => k !== key);
+    for (const entry of user.messages) {
+      if (entry.mine && entry.peer === peer.id && read.includes(entry.mid))
+        entry.read = true;
+    }
+    return "receipt";
+  }
   if (!text.trim() || text.length > 4000) throw Error("Invalid message");
   user.keys = user.keys.filter((k) => k !== key);
   user.messages.push({
@@ -113,7 +148,9 @@ export async function receive(user, peer, m) {
     text,
     at: Date.now(),
     mine: false,
+    receiptPending: !!user.receipts,
   });
+  return "message";
 }
 export async function vaultKey(pass, salt = encode(random(16))) {
   const raw = await argon2id({

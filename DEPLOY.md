@@ -1,6 +1,19 @@
-# Deploy a DBATSF development instance
+# Deploy LurkChat
 
 Keep the environment isolated and use non-sensitive content until independent review. This guide targets GitHub Pages and Cloudflare Workers with D1. Node 24 and npm are required. No account tokens belong in the repository or the client.
+
+## Upgrade an existing Windows deployment
+
+From the existing DBATSF-Web checkout, retain the original ignored wrangler.prod.jsonc so the existing D1 binding and Worker name are reused. Do not run first-time setup again.
+
+```powershell
+Set-Location "$HOME\DBATSF-Web"
+git pull --ff-only origin codex/dbatsf-web
+npm.cmd ci
+npx.cmd wrangler deploy --config wrangler.prod.jsonc
+```
+
+The lurk.baby Pages Function has its own bundled copy of the handler with a production D1 binding. Upgrade the standalone workers.dev endpoint too so old clients cannot submit legacy plaintext posts there. This does not erase older records.
 
 ## First deployment from Windows
 

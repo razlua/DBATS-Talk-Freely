@@ -1,3 +1,4 @@
+import { encryptPost, decryptPost, roomSecret } from "../src/room.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -114,20 +115,26 @@ test("Global Chat is opt-in, authenticated, rate limited and respects blocks and
   const send = (u, op, data, status) =>
     call(signedRequest(u, op, data), status);
   for (const u of [a, b]) await send(u, "register", { pk: u.pk });
-  const post = { public: true, text: "<b>hello</b>" };
+  const key = roomSecret(),
+    mid = crypto.randomUUID();
+  const post = {
+    public: true,
+    text: await encryptPost(key, a.id, mid, "<b>hello</b>"),
+  };
   for (const input of [
-    { text: "hello" },
+    { public: true, text: "hello" },
     { public: true, text: " " },
     { public: true, text: "a".repeat(501) },
   ])
     await send(a, "globalPost", input, 400);
   await send(identity("alice"), "globalPost", post, 401);
-  await send(a, "globalPost", post);
+  await call(signedRequest(a, "globalPost", post, mid));
   await send(a, "globalPost", post, 429);
   assert.equal((await send(b, "sync")).posts, undefined);
   const [row] = (await send(b, "globalRead")).posts;
   assert.equal(row.author, a.id);
   assert.equal(row.body, post.text);
+  assert.equal(await decryptPost(key, row), "<b>hello</b>");
   await send(b, "globalRemove", { mid: row.mid }, 404);
   await send(b, "block", { peer: a.id });
   assert.deepEqual((await send(b, "globalRead")).posts, []);

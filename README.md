@@ -1,6 +1,6 @@
-# DBATSF — Don’t Be Afraid to Speak Freely
+# LurkChat — Talk freely
 
-An open-source browser messenger for one-to-one conversations. The static client runs on GitHub Pages. A Cloudflare Worker uses D1 to store public identities, approval state, signed public prekeys, encrypted deliveries and reports. The earlier local-only prototype in `DBATS-Talk-Freely/` is historical. Build from the repository root.
+An open-source browser messenger for one-to-one conversations. The web client runs at https://lurk.baby/chats/ and on GitHub Pages. Each origin keeps its own vault. Existing protocol labels, vault storage names and repo URLs are preserved for compatibility. A Cloudflare Worker uses D1 to store public identities, approval state, signed public prekeys, encrypted deliveries and reports. The earlier local-only prototype in `DBATS-Talk-Freely/` is historical. Build from the repository root.
 
 **Security status** · Independent review is required before production. Use non-sensitive messages while testing. Read [SECURITY.md](SECURITY.md) for what the design protects and where it can fail.
 
@@ -33,6 +33,10 @@ Open http://localhost:3000 in two browser profiles. The preview runs the Worker 
 
 ## Global Chat and privacy settings
 
-Global Chat is a public room for signed-in accounts. It uses a separate composer and a confirmation on the first post after unlock. Public posts are readable by the operator. They have no end-to-end encryption. The feed shows the latest 50 visible posts from the last 24 hours. Select **Block / report** to manage a sender or **Remove** to retract your own post. Blocking hides that account's posts for you and disables DMs. Other accounts can still see public posts.
+In **Global Chat → Set up room key**, generate and save a key, then use **Room key → Copy key**. Exchange it through a trusted channel, such as a verified encrypted DM. The other member pastes and saves it. Never send the key in Global Chat. Changing your local key selects a different room. Share a fresh key with remaining members to exclude someone from future posts. Blocking alone does not revoke a key.
+
+The browser decrypts matching posts from the latest 50 visible feed entries across all rooms in the last 24 hours. The server sees account IDs and ciphertext. Select **Block / report** to manage a sender or **Remove** to retract your own post. Reports include IDs and the reason only.
+
+DM settings offer Hybrid and Hybrid + padding. Both use X-Wing HPKE. Padding sets a fixed 16 KB encrypted payload before the authentication tag. Optional encrypted receipts apply to new messages while enabled. Sent means accepted by the relay. Read means the recipient’s client reported the message appearing in a focused chat. Receipts require available prekeys and compatible clients. Use a random ID if you do not want your name in the server directory.
 
 Open **Settings & browser checks** after unlocking, or use **Privacy & security → Check browser** before signing in. The page checks secure context, Web Crypto, browser locks and observable script changes. Signed-in users can ask their own relay for the network provider and choose a vault idle timer. Browser checks cannot certify VPN use, inspect all extensions or prove that this page is safe. No third-party IP lookup is used.

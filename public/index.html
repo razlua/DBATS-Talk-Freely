@@ -8,7 +8,7 @@
       content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' WORKER_ORIGIN; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <meta name="referrer" content="no-referrer" />
-    <title>DBATSF · Talk freely</title>
+    <title>LurkChat · Talk freely</title>
     <link rel="icon" href="bat.svg" />
     <link rel="stylesheet" href="style.css" />
     <script defer src="app.js"></script>
@@ -16,7 +16,7 @@
   <body>
     <main id="entry">
       <section class="art">
-        <div class="brand"><img src="bat.svg" alt="" />DBATSF</div>
+        <div class="brand"><img src="bat.svg" alt="" />LurkChat</div>
         <canvas
           id="night"
           width="1000"
@@ -38,9 +38,14 @@
             ><button id="unlock">Unlock account</button>
           </div>
           <h2 id="heading">Create your ID</h2>
-          <p id="intro">No email or phone number required.</p>
+          <p id="intro">Choose a pseudonym. The server sees your ID.</p>
           <form id="auth" autocomplete="off">
-            <label for="id">User ID</label>
+            <label for="id"
+              >User ID
+              <button id="randomId" class="link" type="button">
+                Generate random ID
+              </button></label
+            >
             <div class="field">
               <span>@</span
               ><input
@@ -102,9 +107,11 @@
     </main>
     <main id="inbox" hidden>
       <aside>
-        <div class="brand"><img src="bat.svg" alt="" />DBATSF</div>
+        <div class="brand"><img src="bat.svg" alt="" />LurkChat</div>
         <button class="primary" id="add">＋ New conversation</button>
-        <button id="global"># &nbsp; Global Chat <small>Public</small></button>
+        <button id="global">
+          # &nbsp; Global Chat <small>Key required</small>
+        </button>
         <small>DIRECT MESSAGES</small>
         <div id="contacts"></div>
         <button id="settings" class="link">
@@ -122,18 +129,18 @@
           ><button class="link" id="manage" hidden>Contact details</button>
         </header>
         <div id="publicNotice" hidden>
-          Public · Everyone with an account and the server can read these posts.
-          No end-to-end encryption.
+          Encrypted · Anyone with the room key can read these posts.
+          <button id="room" class="link">Room key</button>
         </div>
         <article id="messages" aria-live="polite"></article>
         <form id="publish" hidden>
           <input
             id="post"
-            maxlength="500"
-            placeholder="Post publicly as your ID"
+            maxlength="340"
+            placeholder="Encrypted room message"
             required
             autocomplete="off"
-            aria-label="Public message"
+            aria-label="Room message"
           /><button class="primary">Post</button>
         </form>
         <form id="compose" hidden>

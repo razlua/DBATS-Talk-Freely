@@ -1,3 +1,5 @@
+import { roomSecret, encryptPost, decryptPost } from "./room.js";
+import { decode } from "./shared.js";
 import { checks } from "./checks.js";
 import { paint } from "./night.js";
 import { validId, signedRequest } from "./shared.js";
@@ -53,11 +55,11 @@ $("about").onclick = () =>
     button("Check browser", settings, "secondary"),
     node(
       "p",
-      "DBATSF encrypts direct messages in your browser with hybrid X-Wing HPKE. Verify each contact’s full fingerprint through a trusted channel before chatting.",
+      "LurkChat encrypts direct messages in your browser with hybrid X-Wing HPKE. Verify each contact’s full fingerprint through a trusted channel before chatting.",
     ),
     node(
       "p",
-      "Global Chat is public. The relay sees IDs, contact relationships, timing and message sizes. No account recovery. Pending independent review. Avoid sensitive conversations.",
+      "Global Chat uses a privately shared key. Anyone with it can read the room. The relay sees IDs, contact relationships, timing and message sizes. No account recovery. Pending independent review. Avoid sensitive conversations.",
     ),
   );
 async function run(action) {
@@ -73,17 +75,21 @@ async function run(action) {
 }
 function mode(create) {
   creating = create;
+  $("randomId").hidden = !create;
   $("create").classList.toggle("selected", create);
   $("unlock").classList.toggle("selected", !create);
   $("heading").textContent = create ? "Create your ID" : "Welcome back";
   $("intro").textContent = create
-    ? "No email or phone number required."
+    ? "Choose a pseudonym. The server sees your ID."
     : "Unlock the encrypted vault saved in this browser.";
   $("pass").autocomplete = create ? "new-password" : "current-password";
   $("submit").firstChild.textContent = create
     ? "Create account "
     : "Unlock account ";
 }
+$("randomId").onclick = () => {
+  $("id").value = "u" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
+};
 $("create").onclick = () => mode(true);
 $("unlock").onclick = () => mode(false);
 $("show").onclick = () => {
@@ -96,11 +102,11 @@ $("back").onclick = () => {
   selected = null;
   render();
 };
-async function api(op, data) {
+async function api(op, data, nonce) {
   const response = await fetch(API_ORIGIN + "/api", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(signedRequest(user, op, data)),
+    body: JSON.stringify(signedRequest(user, op, data, nonce)),
     credentials: "same-origin",
     redirect: "error",
     signal: AbortSignal.timeout(15000),
@@ -218,10 +224,18 @@ async function sync() {
       if (!peer || peer.changed) continue;
       if (peer.blocked) {
         user.keys = user.keys.filter((k) => k.public.tag !== m.tag);
-      } else if (!user.messages.some((item) => item.mid === m.mid)) {
+      } else if (
+        !user.messages.some((item) => item.mid === m.mid) &&
+        !user.seenReceipts?.includes(m.mid)
+      ) {
         try {
-          await receive(user, peer, m);
-          if (selected !== peer.id) peer.unread = true;
+          const type = await receive(user, peer, m);
+          if (type === "receipt")
+            user.seenReceipts = [
+              ...(user.seenReceipts || []).slice(-31),
+              m.mid,
+            ];
+          else if (selected !== peer.id) peer.unread = true;
         } catch {
           notify("Rejected a message that failed verification.");
           continue;
@@ -305,6 +319,8 @@ function render() {
     pane.scrollHeight - pane.scrollTop - pane.clientHeight < 50 ||
     pane.dataset.id !== selected;
   pane.dataset.id = selected;
+  watcher.disconnect();
+  inView.clear();
   pane.replaceChildren();
   if (isPublic) {
     $("title").textContent = "Global Chat";
@@ -361,7 +377,12 @@ function render() {
           }),
         ),
       );
+      if (m.mine) item.lastChild.append(m.read ? " · Read" : " · Sent");
       pane.append(item);
+      if (!m.mine && m.receiptPending) {
+        item.dataset.mid = m.mid;
+        watcher.observe(item);
+      }
     }
   if (bottom) pane.scrollTop = pane.scrollHeight;
 }
@@ -527,10 +548,18 @@ let posts = [],
   loaded = false,
   confirmed = false;
 async function fetchPosts() {
+  if (!user.roomSecret) return;
   const result = await api("globalRead");
-  posts = result.posts.filter(
-    (p) => validId(p.author) && typeof p.body === "string",
-  );
+  const visible = [];
+  for (const entry of result.posts) {
+    try {
+      const body = await decryptPost(user.roomSecret, entry);
+      visible.push({ ...entry, body });
+    } catch {
+      /* Different room, legacy plaintext, or altered ciphertext. */
+    }
+  }
+  posts = visible;
   loaded = true;
 }
 $("global").onclick = () =>
@@ -542,6 +571,20 @@ $("global").onclick = () =>
     render();
   });
 function renderPosts(pane) {
+  $("publish").hidden = !user.roomSecret;
+  if (!user.roomSecret) {
+    const card = node("div", "", "empty");
+    card.append(
+      node("h2", "Join Global Chat"),
+      node(
+        "p",
+        "Create a shared key or enter one you received privately. Only people with that key can read this room.",
+      ),
+      button("Set up room key", roomSettings),
+    );
+    pane.append(card);
+    return;
+  }
   const visible = posts.filter((p) => !contact(p.author)?.blocked);
   if (!visible.length) {
     const card = node("div", "", "empty");
@@ -549,7 +592,7 @@ function renderPosts(pane) {
       node("h2", loaded ? "Start the conversation" : "Loading Global Chat…"),
       node(
         "p",
-        "The latest 50 posts from the past 24 hours appear here. Keep personal details private.",
+        "Only matching messages from the latest 50 posts in 24 hours appear. Check your key if you expected messages.",
       ),
     );
     pane.append(card);
@@ -608,7 +651,10 @@ $("publish").onsubmit = (e) => {
   async function publish() {
     if (selected !== GLOBAL || text !== $("post").value.trim())
       throw Error("Post changed. Review it again.");
-    await api("globalPost", { text, public: true });
+    const nonce = crypto.randomUUID();
+    const encrypted = await encryptPost(user.roomSecret, user.id, nonce, text);
+    // The existing relay calls its shared feed flag "public". Only ciphertext goes on it.
+    await api("globalPost", { text: encrypted, public: true }, nonce);
     confirmed = true;
     $("modal").close();
     if ($("post").value.trim() === text) $("post").value = "";
@@ -618,12 +664,12 @@ $("publish").onsubmit = (e) => {
   }
   if (confirmed) return run(publish);
   modal(
-    "Post publicly?",
+    "Send to this room?",
     node(
       "p",
-      "Every account and the operator can read this under @" +
+      "Anyone with the shared key can read this. The relay sees your ID @" +
         user.id +
-        ". Global Chat is not end-to-end encrypted. This confirmation lasts until you lock DBATSF.",
+        ". Share keys privately. This confirmation lasts until you lock LurkChat or change rooms.",
     ),
     node("blockquote", text),
     button("Post to Global Chat", publish),
@@ -702,6 +748,147 @@ function settings() {
     const label = node("label", "Lock when idle", "setting");
     label.append(auto);
     items.push(label);
+    for (const [key, title, off, on] of [
+      ["receipts", "Send read receipts", "Off", "On"],
+      ["padded", "DM encryption", "Hybrid", "Hybrid + padding"],
+    ]) {
+      const control = node("select", "");
+      control.ariaLabel = title;
+      control.add(new Option(off, "off"));
+      control.add(new Option(on, "on"));
+      control.value = user[key] ? "on" : "off";
+      control.onchange = () =>
+        run(async () => {
+          user[key] = control.value === "on";
+          if (!user.receipts)
+            for (const m of user.messages) m.receiptPending = false;
+          await save();
+          notify(title + " saved");
+        });
+      const row = node("label", title, "setting");
+      row.append(control);
+      items.push(row);
+    }
+    items.push(
+      node(
+        "p",
+        "Both modes use hybrid encryption. Padding hides DM length by sending 16 KB per message. Receipts tell contacts when new DMs appear on your screen.",
+        "hint",
+      ),
+    );
   }
   modal("Browser & privacy", ...items, button("Run checks again", settings));
 }
+
+$("room").onclick = () => run(roomSettings);
+function roomSettings() {
+  const field = node("input", "");
+  field.type = "password";
+  field.autocomplete = "off";
+  field.ariaLabel = "Room key";
+  field.placeholder = "Paste a private room key";
+  field.value = user.roomSecret || "";
+  const copy = button(
+    "Copy key",
+    async () => {
+      decode(field.value.trim(), 32);
+      await navigator.clipboard.writeText(field.value.trim());
+      notify("Copied. Share only through a trusted channel.");
+    },
+    "secondary",
+  );
+  const generate = button(
+    "Generate key",
+    () => {
+      field.value = roomSecret();
+      notify("Key generated. Save it before sharing.");
+    },
+    "secondary",
+  );
+  const reveal = button(
+    "Show key",
+    () => {
+      field.type = field.type === "password" ? "text" : "password";
+      reveal.textContent = field.type === "password" ? "Show key" : "Hide key";
+    },
+    "link",
+  );
+  modal(
+    "Global Chat key",
+    node(
+      "p",
+      "Send the key privately to trusted members. Anyone with a copy can read the room, including earlier posts. Save your old key before switching.",
+    ),
+    field,
+    reveal,
+    generate,
+    copy,
+    button("Save room key", async () => {
+      const secret = field.value.trim();
+      try {
+        decode(secret, 32);
+      } catch {
+        throw Error("Paste the full key or generate a new one.");
+      }
+      user.roomSecret = secret;
+      posts = [];
+      loaded = false;
+      confirmed = false;
+      $("post").value = "";
+      await save();
+      $("modal").close();
+      render();
+      await fetchPosts();
+      render();
+    }),
+  );
+}
+$("modal").addEventListener("close", () => {
+  if (!$("modal").open) $("body").replaceChildren();
+});
+
+// Only report messages seen in a visible, focused conversation. Receipts
+// use the same authenticated channel and one-time keys as ordinary DMs.
+const inView = new Set();
+const watcher = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) inView.add(entry.target);
+      else inView.delete(entry.target);
+    }
+  },
+  { root: $("messages") },
+);
+setInterval(() => {
+  for (const item of inView) if (!item.isConnected) inView.delete(item);
+  if (
+    busy ||
+    !online ||
+    !user?.receipts ||
+    !document.hasFocus() ||
+    document.hidden ||
+    $("modal").open
+  )
+    return;
+  const peer = contact(selected);
+  if (!peer?.mutual || !peer.approved || peer.blocked || peer.changed) return;
+  const ids = new Set([...inView].map((el) => el.dataset.mid));
+  const entries = user.messages
+    .filter(
+      (m) =>
+        m.peer === peer.id && !m.mine && m.receiptPending && ids.has(m.mid),
+    )
+    .slice(0, 32);
+  if (!entries.length || Date.now() < (peer.retryReadAfter || 0)) return;
+  run(async () => {
+    peer.retryReadAfter = Date.now() + 30000;
+    const key = await api("key", { peer: peer.id });
+    const message = await seal(user, peer, key, {
+      read: entries.map((m) => m.mid),
+    });
+    await api("send", { peer: peer.id, message });
+    for (const entry of entries) entry.receiptPending = false;
+    delete peer.retryReadAfter;
+    await save();
+  });
+}, 2000);
