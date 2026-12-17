@@ -1,3 +1,4 @@
+import { checks } from "./checks.js";
 import { paint } from "./night.js";
 import { validId, signedRequest } from "./shared.js";
 import {
@@ -49,13 +50,14 @@ $("close").onclick = () => $("modal").close();
 $("about").onclick = () =>
   modal(
     "Privacy & security",
+    button("Check browser", settings, "secondary"),
     node(
       "p",
-      "DBATSF encrypts messages in your browser with hybrid X-Wing HPKE. Verify each contact’s full fingerprint through a trusted channel before chatting.",
+      "DBATSF encrypts direct messages in your browser with hybrid X-Wing HPKE. Verify each contact’s full fingerprint through a trusted channel before chatting.",
     ),
     node(
       "p",
-      "The relay sees IDs, contact relationships, timing and message sizes. No account recovery. Pending independent review. Avoid sensitive conversations.",
+      "Global Chat is public. The relay sees IDs, contact relationships, timing and message sizes. No account recovery. Pending independent review. Avoid sensitive conversations.",
     ),
   );
 async function run(action) {
@@ -156,6 +158,7 @@ async function login(id, pass, create) {
     delete user.pending;
     await save();
   }
+  lastActivity = Date.now();
   $("auth").reset();
   $("entry").hidden = true;
   $("inbox").hidden = false;
@@ -241,6 +244,8 @@ async function sync() {
     online = false;
     notify("Sync failed. " + e.message);
   }
+  if (selected === GLOBAL && online)
+    await fetchPosts().catch((e) => notify(e.message));
   render();
 }
 setInterval(() => {
@@ -285,6 +290,10 @@ function render() {
   }
   if (!user.peers.length)
     $("contacts").append(node("p", "No conversations yet."));
+  const isPublic = selected === GLOBAL;
+  $("global").classList.toggle("active", isPublic);
+  $("publish").hidden = $("publicNotice").hidden = !isPublic;
+  $("post").disabled = !online;
   const p = contact(selected);
   const ready = p?.approved && p.mutual && !p.blocked && !p.changed;
   $("title").textContent = p ? "@" + p.id : "Messages";
@@ -297,6 +306,12 @@ function render() {
     pane.dataset.id !== selected;
   pane.dataset.id = selected;
   pane.replaceChildren();
+  if (isPublic) {
+    $("title").textContent = "Global Chat";
+    renderPosts(pane);
+    if (bottom) pane.scrollTop = pane.scrollHeight;
+    return;
+  }
   const history = user.messages.filter((m) => m.peer === selected);
   if (!ready || !history.length) {
     const card = node("div", "", "empty");
@@ -428,49 +443,53 @@ function verifyContact(id, pk) {
 $("manage").onclick = () =>
   run(async () => {
     const p = contact(selected);
-    const reason = node("select", "");
-    reason.ariaLabel = "Report reason";
-    for (const type of ["spam", "harassment", "impersonation"])
-      reason.add(new Option(type, type));
-    modal(
-      "@" + p.id,
-      node("p", "Saved fingerprint"),
-      node("code", await fingerprint(p.id, p.pk)),
-      button(
-        p.blocked ? "Verify to unblock" : "Block contact",
-        async () => {
-          if (p.blocked) return verifyContact(p.id, p.pk);
-          await api("block", { peer: p.id });
-          p.blocked = true;
-          p.approved = false;
-          await save();
-          $("modal").close();
-          render();
-        },
-        "secondary",
-      ),
-      node(
-        "p",
-        "Reports send both IDs and a reason to the operator. Message content stays private.",
-      ),
-      reason,
-      button(
-        "Submit report",
-        async () => {
-          await api("report", { peer: p.id, reason: reason.value });
-          $("modal").close();
-          notify("Report submitted");
-        },
-        "secondary",
-      ),
-    );
+    await manage(p);
   });
+async function manage(p) {
+  const reason = node("select", "");
+  reason.ariaLabel = "Report reason";
+  for (const type of ["spam", "harassment", "impersonation"])
+    reason.add(new Option(type, type));
+  modal(
+    "@" + p.id,
+    node("p", "Saved fingerprint"),
+    node("code", await fingerprint(p.id, p.pk)),
+    button(
+      p.blocked ? "Verify to unblock" : "Block contact",
+      async () => {
+        if (p.blocked) return verifyContact(p.id, p.pk);
+        await api("block", { peer: p.id });
+        if (!contact(p.id)) user.peers.push(p);
+        p.blocked = true;
+        p.approved = false;
+        await save();
+        $("modal").close();
+        render();
+      },
+      "secondary",
+    ),
+    node(
+      "p",
+      "Reports send both IDs and a reason to the operator. No message content is attached.",
+    ),
+    reason,
+    button(
+      "Submit report",
+      async () => {
+        await api("report", { peer: p.id, reason: reason.value });
+        $("modal").close();
+        notify("Report submitted");
+      },
+      "secondary",
+    ),
+  );
+}
 $("compose").onsubmit = (e) => {
   e.preventDefault();
   const field = $("message"),
     text = field.value,
     peer = contact(selected);
-  if (!text.trim() || !online || !peer?.mutual) return;
+  if (selected === GLOBAL || !text.trim() || !online || !peer?.mutual) return;
   run(async () => {
     const key = await api("key", { peer: peer.id });
     const m = await seal(user, peer, key, text);
@@ -501,4 +520,188 @@ if (!API_ORIGIN && location.hostname.endsWith(".github.io")) {
     $("unlock").disabled =
     $("create").disabled =
       true;
+}
+
+const GLOBAL = "#global";
+let posts = [],
+  loaded = false,
+  confirmed = false;
+async function fetchPosts() {
+  const result = await api("globalRead");
+  posts = result.posts.filter(
+    (p) => validId(p.author) && typeof p.body === "string",
+  );
+  loaded = true;
+}
+$("global").onclick = () =>
+  run(async () => {
+    selected = GLOBAL;
+    $("message").value = "";
+    render();
+    await fetchPosts();
+    render();
+  });
+function renderPosts(pane) {
+  const visible = posts.filter((p) => !contact(p.author)?.blocked);
+  if (!visible.length) {
+    const card = node("div", "", "empty");
+    card.append(
+      node("h2", loaded ? "Start the conversation" : "Loading Global Chat…"),
+      node(
+        "p",
+        "The latest 50 posts from the past 24 hours appear here. Keep personal details private.",
+      ),
+    );
+    pane.append(card);
+  }
+  for (const post of visible) {
+    const mine = user.id === post.author;
+    const item = node("div", "", "bubble public-post" + (mine ? " mine" : ""));
+    const action = button(
+      mine ? "Remove" : "Block / report",
+      async () => {
+        if (mine) {
+          modal(
+            "Remove your post?",
+            node(
+              "p",
+              "This removes the post from the feed. Copies may still exist.",
+            ),
+            button("Remove post", async () => {
+              await api("globalRemove", { mid: post.mid });
+              $("modal").close();
+              posts = posts.filter((p) => p.mid !== post.mid);
+              render();
+            }),
+          );
+        } else {
+          const peer = contact(post.author) || {
+            id: post.author,
+            pk: (await api("lookup", { peer: post.author })).pk,
+            approved: false,
+          };
+          await manage(peer);
+        }
+      },
+      "link",
+    );
+    const info = node("div", "", "byline");
+    info.append(node("b", "@" + post.author), action);
+    item.append(
+      info,
+      node("span", post.body),
+      node(
+        "small",
+        new Date(post.created).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      ),
+    );
+    pane.append(item);
+  }
+}
+$("publish").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("post").value.trim();
+  if (!online || selected !== GLOBAL || !text) return;
+  async function publish() {
+    if (selected !== GLOBAL || text !== $("post").value.trim())
+      throw Error("Post changed. Review it again.");
+    await api("globalPost", { text, public: true });
+    confirmed = true;
+    $("modal").close();
+    if ($("post").value.trim() === text) $("post").value = "";
+    await fetchPosts();
+    render();
+    $("messages").scrollTop = $("messages").scrollHeight;
+  }
+  if (confirmed) return run(publish);
+  modal(
+    "Post publicly?",
+    node(
+      "p",
+      "Every account and the operator can read this under @" +
+        user.id +
+        ". Global Chat is not end-to-end encrypted. This confirmation lasts until you lock DBATSF.",
+    ),
+    node("blockquote", text),
+    button("Post to Global Chat", publish),
+  );
+};
+let lastActivity = Date.now();
+function expired() {
+  return (
+    !$("inbox").hidden &&
+    user?.idleMinutes &&
+    Date.now() - lastActivity >= user.idleMinutes * 60000
+  );
+}
+function checkIdle() {
+  if (expired()) {
+    location.reload();
+    return true;
+  }
+  return false;
+}
+for (const type of ["pointerdown", "keydown", "wheel", "touchstart"])
+  window.addEventListener(
+    type,
+    (e) => {
+      if (e.isTrusted && !checkIdle()) lastActivity = Date.now();
+    },
+    { capture: true, passive: true },
+  );
+setInterval(checkIdle, 5000);
+document.addEventListener("visibilitychange", checkIdle);
+$("settings").onclick = settings;
+function settings() {
+  const details = node("div", "", "checks");
+  for (const [name, value] of checks()) {
+    const row = node("div", "");
+    row.append(node("strong", name), node("span", value));
+    details.append(row);
+  }
+  const items = [
+    details,
+    node(
+      "p",
+      "These checks only see changes visible to this page. Extensions can run invisibly. For sensitive activity, use a clean browser profile. No extension list or browsing history is sent.",
+      "hint",
+    ),
+  ];
+  if (!$("inbox").hidden) {
+    const provider = node("p", "", "hint");
+    items.push(
+      button(
+        "Check network provider",
+        async () => {
+          const { provider: name } = await api("network");
+          provider.textContent = name
+            ? "Relay sees " +
+              name +
+              ". Compare with your VPN provider. This cannot verify VPN use."
+            : "Network provider unavailable on this relay.";
+        },
+        "secondary",
+      ),
+      provider,
+    );
+    const auto = node("select", "");
+    auto.ariaLabel = "Auto-lock";
+    for (const n of [0, 1, 5, 15, 30])
+      auto.add(new Option(n ? n + " min" : "Off", String(n)));
+    auto.value = String(user.idleMinutes || 0);
+    auto.onchange = () =>
+      run(async () => {
+        user.idleMinutes = Number(auto.value);
+        lastActivity = Date.now();
+        await save();
+        notify("Auto-lock saved");
+      });
+    const label = node("label", "Lock when idle", "setting");
+    label.append(auto);
+    items.push(label);
+  }
+  modal("Browser & privacy", ...items, button("Run checks again", settings));
 }

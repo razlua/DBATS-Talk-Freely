@@ -19,7 +19,11 @@ function fixture() {
             first: (col) =>
               col ? statement.get(...args)?.[col] : statement.get(...args),
             run: () => ({ meta: statement.run(...args) }),
-            batch: () => ({ results: statement.all(...args) }),
+            all: () => ({ results: statement.all(...args) }),
+            batch: () =>
+              statement.columns().length
+                ? { results: statement.all(...args) }
+                : { meta: statement.run(...args) },
           };
         },
       };
@@ -102,4 +106,32 @@ test("mutual consent, atomic prekey use, inbox isolation, blocking and reports",
   );
   await invoke(b, "report", { peer: a.id, reason: "spam" });
   await invoke(b, "report", { peer: a.id, reason: "unrestricted text" }, 400);
+});
+test("Global Chat is opt-in, authenticated, rate limited and respects blocks and deletion", async () => {
+  const call = fixture(),
+    a = identity("alice"),
+    b = identity("bob");
+  const send = (u, op, data, status) =>
+    call(signedRequest(u, op, data), status);
+  for (const u of [a, b]) await send(u, "register", { pk: u.pk });
+  const post = { public: true, text: "<b>hello</b>" };
+  for (const input of [
+    { text: "hello" },
+    { public: true, text: " " },
+    { public: true, text: "a".repeat(501) },
+  ])
+    await send(a, "globalPost", input, 400);
+  await send(identity("alice"), "globalPost", post, 401);
+  await send(a, "globalPost", post);
+  await send(a, "globalPost", post, 429);
+  assert.equal((await send(b, "sync")).posts, undefined);
+  const [row] = (await send(b, "globalRead")).posts;
+  assert.equal(row.author, a.id);
+  assert.equal(row.body, post.text);
+  await send(b, "globalRemove", { mid: row.mid }, 404);
+  await send(b, "block", { peer: a.id });
+  assert.deepEqual((await send(b, "globalRead")).posts, []);
+  await send(a, "globalRemove", { mid: row.mid });
+  assert.deepEqual((await send(a, "globalRead")).posts, []);
+  await send(a, "globalPost", post, 429);
 });

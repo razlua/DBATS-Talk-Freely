@@ -30,3 +30,9 @@ Open http://localhost:3000 in two browser profiles. The preview runs the Worker 
 - `npm test` exercises the crypto and Worker logic with Node's SQLite implementation, including password failures, tampering, impersonation, replay, invalid requests, blocking and delivery.
 - `python test/browser.py` runs a two-profile desktop/mobile Chromium test against the local Wrangler instance. The test runner needs Python Playwright and Chromium at `/usr/bin/chromium`. Use a disposable local database.
 - [Deployment](DEPLOY.md) · [Threat model](SECURITY.md) · [Plan and prompt](PLAN.md) · [MIT license](LICENSE)
+
+## Global Chat and privacy settings
+
+Global Chat is a public room for signed-in accounts. It uses a separate composer and a confirmation on the first post after unlock. Public posts are readable by the operator. They have no end-to-end encryption. The feed shows the latest 50 visible posts from the last 24 hours. Select **Block / report** to manage a sender or **Remove** to retract your own post. Blocking hides that account's posts for you and disables DMs. Other accounts can still see public posts.
+
+Open **Settings & browser checks** after unlocking, or use **Privacy & security → Check browser** before signing in. The page checks secure context, Web Crypto, browser locks and observable script changes. Signed-in users can ask their own relay for the network provider and choose a vault idle timer. Browser checks cannot certify VPN use, inspect all extensions or prove that this page is safe. No third-party IP lookup is used.

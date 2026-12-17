@@ -12,3 +12,6 @@ BEGIN
  UPDATE prekeys SET used=1,pub=NULL,sig=NULL WHERE tag=NEW.tag;
 END;
 CREATE TABLE IF NOT EXISTS reports(reporter TEXT, subject TEXT, reason TEXT, created INTEGER, PRIMARY KEY(reporter,subject));
+CREATE TABLE IF NOT EXISTS global_posts(mid TEXT PRIMARY KEY, author TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS global_recent ON global_posts(created);
+CREATE INDEX IF NOT EXISTS global_author ON global_posts(author,created);

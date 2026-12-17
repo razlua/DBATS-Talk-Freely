@@ -11,16 +11,17 @@ const bundle = await build({
   format: "esm",
   write: false,
 });
-const mf = new Miniflare(
-  convertV4MiniflareOptions({
+const mf = new Miniflare({
+  ...convertV4MiniflareOptions({
     modules: true,
     script: bundle.outputFiles[0].text,
     compatibilityDate: "2025-12-01",
     bindings: { APP_ORIGIN: origin },
     d1Databases: ["DB"],
-    defaultPersistRoot: ".wrangler/preview-db",
   }),
-);
+  resourcePersistencePath: ".wrangler/preview-db",
+  cf: false,
+});
 const db = await mf.getD1Database("DB");
 const schema = await readFile("worker/schema.sql", "utf8");
 await db.exec(

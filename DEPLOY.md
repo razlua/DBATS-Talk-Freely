@@ -2,19 +2,29 @@
 
 Keep the environment isolated and use non-sensitive content until independent review. This guide targets GitHub Pages and Cloudflare Workers with D1. Node 24 and npm are required. No account tokens belong in the repository or the client.
 
-## Cloudflare
+## First deployment from Windows
 
-From the repository root in PowerShell, run the following using an account with permission to deploy Workers and manage D1.
+Install Git and Node 24. In PowerShell, clone the review branch and sign in using the Cloudflare browser window. Choose the intended account. Never send anyone a token.
 
 ```powershell
+git clone --branch codex/dbatsf-web https://github.com/razlua/DBATS-Talk-Freely.git
+cd DBATS-Talk-Freely
 npm ci
-npm test
 npx wrangler login
-npx wrangler d1 create dbatsf-test
-Copy-Item wrangler.jsonc wrangler.prod.jsonc
+npm run setup:cloudflare
 ```
 
-In the ignored copy, replace the all-zero database ID with the returned UUID. Set APP_ORIGIN to the exact Pages origin, normally `https://razlua.github.io`, without a repository path or trailing slash. Remove the assets field for this API-only deployment. The Worker name and database name must match the intended environment. Keep the DB binding named DB. Do not overwrite another project.
+The last command creates a new, randomly named D1 database and Worker, applies the schema and enables the workers.dev address. It sets APP_ORIGIN to https://razlua.github.io and saves the binding to the ignored wrangler.prod.jsonc. Approve the schema prompt only for the newly created database. Keep this local file for updates. If prompted to pick a workers.dev subdomain, set it up in your Cloudflare account. The public Worker URL is safe to share with the Pages maintainer. The database UUID, login details and tokens are unnecessary.
+
+## Resume or update
+
+If setup stopped after creating the config, inspect wrangler.prod.jsonc. When the DB binding is missing, check D1 for the generated name first. Add the existing database UUID as shown in wrangler.jsonc, or run the following command only when no database was created.
+
+```powershell
+npx wrangler d1 create YOUR-GENERATED-NAME --config wrangler.prod.jsonc --binding DB --update-config
+```
+
+With a valid binding, apply new tables and release the Worker.
 
 ```powershell
 npx wrangler d1 execute DB --remote --config wrangler.prod.jsonc --file worker/schema.sql

@@ -63,6 +63,59 @@ async function handle(req, db) {
     409,
     "Request already used",
   );
+  if (op === "network") return { provider: req.cf?.asOrganization || null };
+  if (op === "globalRead") {
+    const rows = await sql(
+      `SELECT mid,author,body,created FROM global_posts g
+      WHERE created>? AND body<>'' AND NOT EXISTS (SELECT 1 FROM contacts WHERE owner=? AND peer=g.author AND state='blocked')
+      ORDER BY created DESC,rowid DESC LIMIT 50`,
+      Date.now() - 86400000,
+      id,
+    ).all();
+    return { posts: rows.results.reverse() };
+  }
+  if (op === "globalPost") {
+    check(
+      d.public === true &&
+        typeof d.text === "string" &&
+        d.text.trim() &&
+        d.text.length <= 500,
+    );
+    const now = Date.now();
+    const [post] = await db.batch([
+      sql(
+        "INSERT INTO global_posts SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM global_posts WHERE author=? AND created>?)",
+        r.nonce,
+        id,
+        d.text.trim(),
+        now,
+        id,
+        now - 5000,
+      ),
+      sql("DELETE FROM global_posts WHERE created<=?", now - 86400000),
+    ]);
+    check(
+      post.meta.changes > 0,
+      429,
+      "Wait five seconds between public posts.",
+    );
+    return { ok: true };
+  }
+  if (op === "globalRemove") {
+    check(uuid(d.mid));
+    check(
+      await changed(
+        sql(
+          "UPDATE global_posts SET body='' WHERE mid=? AND author=? AND body<>''",
+          d.mid,
+          id,
+        ),
+      ),
+      404,
+      "Post unavailable",
+    );
+    return { ok: true };
+  }
   if (op === "sync") {
     const [, contacts, incoming, messages] = await db.batch([
       sql("DELETE FROM nonces WHERE ts<?", Date.now() - 240000),
