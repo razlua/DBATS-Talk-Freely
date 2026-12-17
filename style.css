@@ -548,3 +548,114 @@ dialog #notice {
   color: #ece5ff;
   overflow-wrap: anywhere;
 }
+#global,
+.setting,
+.byline,
+#publish,
+.checks div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#global {
+  color: #ded6f2;
+  text-align: left;
+  background: #22212c;
+}
+#global.active {
+  background: #393048;
+  color: white;
+}
+#global small,
+#publicNotice {
+  color: #f3c991;
+}
+#global small {
+  letter-spacing: 0.04em;
+}
+#publicNotice {
+  font-size: 13px;
+  background: #282127;
+  padding: 12px 5%;
+}
+#publish {
+  padding: 12px 5% 22px;
+}
+#publish button {
+  background: #efc99c;
+}
+#post {
+  flex: 1;
+}
+.byline {
+  margin-bottom: 5px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.byline b {
+  color: #e6d3ff;
+}
+.byline button {
+  font-size: 12px;
+  color: #ddd5eb;
+  padding: 3px;
+}
+.public-post {
+  min-width: min(240px, 95%);
+}
+.public-post span,
+blockquote {
+  unicode-bidi: plaintext;
+}
+blockquote {
+  margin: 0;
+  padding: 14px;
+  background: #101015;
+  border-radius: 12px;
+  max-height: 22vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.checks div {
+  align-items: flex-start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.checks span {
+  text-align: right;
+  max-width: 60%;
+  color: #c4b8db;
+}
+#body .hint,
+.setting {
+  margin: 0;
+}
+#body .hint:empty {
+  display: none;
+}
+#settings {
+  text-align: left;
+}
+#status {
+  cursor: pointer;
+}
+aside {
+  overflow: auto;
+}
+#contacts {
+  min-height: 75px;
+}
+@media (max-width: 500px) {
+  dialog {
+    padding: 20px;
+  }
+  .public-post {
+    max-width: 95%;
+  }
+  #publish {
+    padding: 12px;
+    gap: 8px;
+  }
+}

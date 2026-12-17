@@ -104,8 +104,12 @@
       <aside>
         <div class="brand"><img src="bat.svg" alt="" />DBATSF</div>
         <button class="primary" id="add">＋ New conversation</button>
-        <small>CONTACTS</small>
+        <button id="global"># &nbsp; Global Chat <small>Public</small></button>
+        <small>DIRECT MESSAGES</small>
         <div id="contacts"></div>
+        <button id="settings" class="link">
+          Settings &amp; browser checks
+        </button>
         <div class="profile">
           <button id="me"></button
           ><button id="logout" class="link">Lock</button>
@@ -117,7 +121,21 @@
           ><b id="title">Messages</b
           ><button class="link" id="manage" hidden>Contact details</button>
         </header>
+        <div id="publicNotice" hidden>
+          Public · Everyone with an account and the server can read these posts.
+          No end-to-end encryption.
+        </div>
         <article id="messages" aria-live="polite"></article>
+        <form id="publish" hidden>
+          <input
+            id="post"
+            maxlength="500"
+            placeholder="Post publicly as your ID"
+            required
+            autocomplete="off"
+            aria-label="Public message"
+          /><button class="primary">Post</button>
+        </form>
         <form id="compose" hidden>
           <input
             id="message"
