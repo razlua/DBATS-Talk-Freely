@@ -1,53 +1,142 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' ; img-src 'self'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer">
-<title>DBATSF · Talk freely</title>
-<link rel="icon" href="bat.svg">
-<link rel="stylesheet" href="style.css">
-<script defer src="app.js"></script>
-</head>
-<body>
-<main id="entry">
-<section class="art">
-<div class="brand"><img src="bat.svg" alt="">DBATSF</div>
-<canvas id="night" width="1000" height="1300" aria-hidden="true"></canvas>
-<div class="tagline"><h1>Talk freely<span>.</span></h1><p>Don’t Be Afraid to Speak Freely</p></div>
-</section>
-<section class="panel">
-<div class="corner"><button id="about" class="link">Privacy &amp; security</button></div>
-<div class="login">
-<div class="tabs"><button id="create" class="selected">Create account</button><button id="unlock">Unlock account</button></div>
-<h2 id="heading">Create your ID</h2>
-<p id="intro">No email or phone number required.</p>
-<form id="auth" autocomplete="off">
-<label for="id">User ID</label>
-<div class="field"><span>@</span><input id="id" placeholder="yourname" required minlength="3" maxlength="24" autocapitalize="none" spellcheck="false" pattern="[a-z0-9][a-z0-9_\-]{2,23}" title="3–24 lowercase letters, numbers, underscores or hyphens. Start with a letter or number."></div>
-<label for="pass">Password</label>
-<div class="field"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg><input id="pass" type="password" minlength="12" maxlength="256" placeholder="At least 12 characters" required autocomplete="new-password"><button type="button" class="icon" id="show" aria-label="Show password"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-<button class="primary" id="submit">Create account <span>→</span></button>
-</form>
-<p class="hint"><svg viewBox="0 0 24 24"><path d="M12 2L3 6V12Q4 19 12 22Q20 19 21 12V6Z M8 12l3 3 5-6"/></svg><span>Your keys stay in this browser. Losing your password or clearing site data means losing access.</span></p>
-</div>
-<div class="foot"><span class="dot"></span>Test build · Unaudited · Use test data only</div>
-</section>
-</main>
-<main id="inbox" hidden>
-<aside>
-<div class="brand"><img src="bat.svg" alt="">DBATSF</div>
-<button class="primary" id="add">＋ New conversation</button>
-<small>CONTACTS</small><div id="contacts"></div>
-<div class="profile"><button id="me"></button><button id="logout" class="link">Lock</button></div>
-</aside>
-<section id="chat">
-<header><button id="back" class="link">‹ Chats</button><b id="title">Messages</b><button class="link" id="manage" hidden>Contact details</button></header>
-<article id="messages" aria-live="polite"></article>
-<form id="compose" hidden><input id="message" maxlength="4000" placeholder="Write an encrypted message" autocomplete="off" required aria-label="Message"><button class="primary">Send ↑</button></form>
-<footer><span id="status">Connecting…</span> · Unaudited test build</footer>
-</section>
-</main>
-<dialog id="modal"><button id="close" class="link" aria-label="Close">✕</button><div id="body"></div></dialog>
-<div id="notice" role="alert" hidden></div>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' ; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>DBATSF · Talk freely</title>
+    <link rel="icon" href="bat.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main id="entry">
+      <section class="art">
+        <div class="brand"><img src="bat.svg" alt="" />DBATSF</div>
+        <canvas
+          id="night"
+          width="1000"
+          height="1300"
+          aria-hidden="true"
+        ></canvas>
+        <div class="tagline">
+          <h1>Talk freely<span>.</span></h1>
+          <p>Don’t Be Afraid to Speak Freely</p>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="corner">
+          <button id="about" class="link">Privacy &amp; security</button>
+        </div>
+        <div class="login">
+          <div class="tabs">
+            <button id="create" class="selected">Create account</button
+            ><button id="unlock">Unlock account</button>
+          </div>
+          <h2 id="heading">Create your ID</h2>
+          <p id="intro">No email or phone number required.</p>
+          <form id="auth" autocomplete="off">
+            <label for="id">User ID</label>
+            <div class="field">
+              <span>@</span
+              ><input
+                id="id"
+                placeholder="yourname"
+                required
+                minlength="3"
+                maxlength="24"
+                autocapitalize="none"
+                spellcheck="false"
+                pattern="[a-z0-9][a-z0-9_\-]{2,23}"
+                title="3–24 lowercase letters, numbers, underscores or hyphens. Start with a letter or number."
+              />
+            </div>
+            <label for="pass">Password</label>
+            <div class="field">
+              <svg viewBox="0 0 24 24">
+                <rect x="4" y="10" width="16" height="12" rx="3" />
+                <path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2" /></svg
+              ><input
+                id="pass"
+                type="password"
+                minlength="12"
+                maxlength="256"
+                placeholder="At least 12 characters"
+                required
+                autocomplete="new-password"
+              /><button
+                type="button"
+                class="icon"
+                id="show"
+                aria-label="Show password"
+              >
+                <svg viewBox="0 0 24 24">
+                  <path d="M2 12Q12 -4 22 12Q12 28 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+            <button class="primary" id="submit">
+              Create account <span>→</span>
+            </button>
+          </form>
+          <p class="hint">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M12 2L3 6V12Q4 19 12 22Q20 19 21 12V6Z M8 12l3 3 5-6"
+              /></svg
+            ><span
+              >Your keys stay in this browser. Losing your password or clearing
+              site data means losing access.</span
+            >
+          </p>
+        </div>
+        <div class="foot">
+          <span class="dot"></span>Independent security review pending
+        </div>
+      </section>
+    </main>
+    <main id="inbox" hidden>
+      <aside>
+        <div class="brand"><img src="bat.svg" alt="" />DBATSF</div>
+        <button class="primary" id="add">＋ New conversation</button>
+        <small>CONTACTS</small>
+        <div id="contacts"></div>
+        <div class="profile">
+          <button id="me"></button
+          ><button id="logout" class="link">Lock</button>
+        </div>
+      </aside>
+      <section id="chat">
+        <header>
+          <button id="back" class="link">‹ Chats</button
+          ><b id="title">Messages</b
+          ><button class="link" id="manage" hidden>Contact details</button>
+        </header>
+        <article id="messages" aria-live="polite"></article>
+        <form id="compose" hidden>
+          <input
+            id="message"
+            maxlength="4000"
+            placeholder="Write an encrypted message"
+            autocomplete="off"
+            required
+            aria-label="Message"
+          /><button class="primary">Send ↑</button>
+        </form>
+        <footer>
+          <span id="status">Connecting…</span> · Security review pending
+        </footer>
+      </section>
+    </main>
+    <dialog id="modal">
+      <button id="close" class="link" aria-label="Close">✕</button>
+      <div id="body"></div>
+    </dialog>
+    <div id="notice" role="alert" hidden></div>
+  </body>
+</html>
