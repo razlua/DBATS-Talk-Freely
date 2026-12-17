@@ -1,3 +1,10 @@
+import {
+  startLink,
+  queueEvent,
+  applyEvent,
+  messageEvent,
+  consumeTag,
+} from "./devices.js";
 import { roomSecret, encryptPost, decryptPost } from "./room.js";
 import { decode } from "./shared.js";
 import { checks } from "./checks.js";
@@ -15,6 +22,8 @@ import {
 } from "./crypto.js";
 const $ = (id) => document.getElementById(id);
 paint($("night"));
+let transfer = null,
+  linkSupported = false;
 let creating = true,
   user,
   vault,
@@ -75,6 +84,8 @@ async function run(action) {
 }
 function mode(create) {
   creating = create;
+  if (create) transfer = null;
+  $("import").textContent = transfer ? "Cancel import" : "Link this browser";
   $("randomId").hidden = !create;
   $("create").classList.toggle("selected", create);
   $("unlock").classList.toggle("selected", !create);
@@ -82,16 +93,65 @@ function mode(create) {
   $("intro").textContent = create
     ? "Choose a pseudonym. The server sees your ID."
     : "Unlock the encrypted vault saved in this browser.";
+  if (transfer) {
+    $("heading").textContent = "Link this browser";
+    $("intro").textContent =
+      "Enter the ID and password used to create this link file. The file stays on this device.";
+  }
   $("pass").autocomplete = create ? "new-password" : "current-password";
-  $("submit").firstChild.textContent = create
-    ? "Create account "
-    : "Unlock account ";
+  $("submit").firstChild.textContent = transfer
+    ? "Link and unlock "
+    : create
+      ? "Create account "
+      : "Unlock account ";
 }
 $("randomId").onclick = () => {
   $("id").value = "u" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
 };
 $("create").onclick = () => mode(true);
-$("unlock").onclick = () => mode(false);
+$("unlock").onclick = () => {
+  transfer = null;
+  mode(false);
+};
+$("import").onclick = () => {
+  if (transfer) {
+    transfer = null;
+    mode(false);
+    return;
+  }
+  modal(
+    "Link this browser",
+    node(
+      "p",
+      "On the browser that already works, open Settings → Link a browser and download the encrypted file. Transfer it directly to this device.",
+    ),
+    node(
+      "p",
+      "Only use a file you exported yourself. Never send it to support or share your password.",
+    ),
+    button("Choose link file", () => $("linkFile").click()),
+  );
+};
+$("linkFile").onchange = () => {
+  const file = $("linkFile").files[0];
+  $("linkFile").value = "";
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) return notify("Link file too large.");
+  transfer = file;
+  $("modal").close();
+  mode(false);
+  $("pass").value = "";
+  $("id").focus();
+};
+try {
+  const saved = Object.keys(localStorage).filter(
+    (k) => k.startsWith(boxId("")) && validId(k.slice(boxId("").length)),
+  );
+  if (saved.length) mode(false);
+  if (saved.length === 1) $("id").value = saved[0].slice(boxId("").length);
+} catch {
+  notify("Allow local site storage to use LurkChat.");
+}
 $("show").onclick = () => {
   const hidden = $("pass").type === "password";
   $("pass").type = hidden ? "text" : "password";
@@ -128,9 +188,36 @@ async function save() {
     );
   }
 }
-async function login(id, pass, create) {
+async function login(id, pass, create, file) {
   const stored = localStorage.getItem(boxId(id));
-  if (create) {
+  if (file) {
+    if (stored !== null)
+      throw Error(
+        "This browser already has a vault for that ID. Unlock it instead.",
+      );
+    try {
+      const data = JSON.parse(await file.text());
+      if (data.format !== "LurkChat link 1") throw Error();
+      const imported = await unlock(id, pass, data.box);
+      if (
+        imported.user.id !== id ||
+        imported.user.pending ||
+        !imported.user.link
+      )
+        throw Error();
+      decode(imported.user.link.root, 32);
+      ({ user, vault } = imported);
+    } catch {
+      throw Error("Incorrect ID, password or link file. No vault was saved.");
+    }
+    const check = await api("sync", { cursor: user.link.cursor });
+    if (check.pk !== user.pk || check.linkVersion !== 1)
+      throw Error("The account or server does not match this link file.");
+    if (localStorage.getItem(boxId(id)) !== null)
+      throw Error("A local vault already exists.");
+    await save();
+    transfer = null;
+  } else if (create) {
     if (stored)
       throw Error("This ID already has a local vault. Choose Unlock account.");
     user = identity(id);
@@ -138,7 +225,8 @@ async function login(id, pass, create) {
     user.pending = true;
     await save();
   } else {
-    if (!stored) throw Error("No vault for that ID in this browser.");
+    if (!stored)
+      throw Error("Use Link this browser to import your existing account.");
     try {
       ({ user, vault } = await unlock(id, pass, JSON.parse(stored)));
     } catch {
@@ -156,7 +244,9 @@ async function login(id, pass, create) {
       } catch (err) {
         if (err.message === "Invalid account signature") {
           localStorage.removeItem(boxId(id));
-          throw Error("ID already taken. Choose another.");
+          throw Error(
+            "ID already taken. If it’s yours, choose Link this browser.",
+          );
         }
         throw err;
       }
@@ -175,19 +265,24 @@ $("auth").onsubmit = (e) => {
   e.preventDefault();
   const id = $("id").value,
     pass = $("pass").value,
-    create = creating;
+    create = creating,
+    file = transfer;
   if (!navigator.locks || !crypto.subtle)
     return notify("Use a modern browser over HTTPS or localhost.");
   if (!validId(id)) return notify("Choose a valid lowercase ID.");
   run(async () => {
-    $("submit").disabled = $("create").disabled = $("unlock").disabled = true;
+    $("import").disabled =
+      $("submit").disabled =
+      $("create").disabled =
+      $("unlock").disabled =
+        true;
     $("submit").firstChild.textContent = "Working… ";
     try {
       await new Promise((resolve, reject) => {
         navigator.locks
           .request(boxId(id), { ifAvailable: true }, async (held) => {
             if (!held) throw Error("This account is open in another tab.");
-            await login(id, pass, create);
+            await login(id, pass, create, file);
             resolve();
             await new Promise(() => {}); // Hold until the page closes or locks.
           })
@@ -198,14 +293,37 @@ $("auth").onsubmit = (e) => {
         $("create").disabled =
         $("unlock").disabled =
           false;
+      $("import").disabled = false;
       mode(create);
     }
   });
 };
+async function flushEvents() {
+  if (!user.link?.pending.length) return;
+  while (user.link.pending.length) {
+    await api("deviceWrite", user.link.pending[0]);
+    user.link.pending.shift();
+  }
+  await save();
+}
 async function sync() {
   try {
-    const state = await api("sync");
-    if (state.pk !== user.pk) throw Error("Account identity mismatch");
+    await flushEvents();
+    let state;
+    do {
+      state = await api("sync", user.link ? { cursor: user.link.cursor } : {});
+      if (state.pk !== user.pk) throw Error("Account identity mismatch");
+      linkSupported = state.linkVersion === 1;
+      if (!user.link) break;
+      if (!linkSupported || !Array.isArray(state.events))
+        throw Error("This relay does not support linked accounts.");
+      for (const row of state.events) {
+        if (!Number.isSafeInteger(row.seq) || row.seq <= user.link.cursor)
+          throw Error("Invalid sync position");
+        await applyEvent(user, row);
+        user.link.cursor = row.seq;
+      }
+    } while (state.events.length === 20);
     for (const p of user.peers) p.mutual = false;
     for (const row of [...state.contacts, ...state.incoming]) {
       if (!validId(row.peer)) throw Error("Invalid directory entry");
@@ -222,7 +340,17 @@ async function sync() {
     for (const m of state.messages) {
       const peer = contact(m.from);
       if (!peer || peer.changed) continue;
+      if (user.link?.spent.includes(m.tag)) {
+        ack.push(m.mid);
+        continue;
+      }
       if (peer.blocked) {
+        await queueEvent(
+          user,
+          { kind: "discard", peer: peer.id, tag: m.tag },
+          m.mid,
+        );
+        consumeTag(user, m.tag);
         user.keys = user.keys.filter((k) => k.public.tag !== m.tag);
       } else if (
         !user.messages.some((item) => item.mid === m.mid) &&
@@ -243,13 +371,26 @@ async function sync() {
       }
       ack.push(m.mid);
     }
-    while (user.keys.length < 8) user.keys.push(await prekey(user));
+    if (user.link) {
+      // Another browser may have refilled or consumed the shared pool already.
+      const keep = new Set([
+        ...state.available,
+        ...state.messages.map((m) => m.tag),
+      ]);
+      user.keys = user.keys.filter((k) => keep.has(k.public.tag));
+      for (let i = state.available.length; i < 8; i++)
+        user.keys.push(await prekey(user));
+    } else while (user.keys.length < 8) user.keys.push(await prekey(user));
     const fresh = user.keys.filter((k) => !k.published);
     // Persist key material and accepted deliveries before publication or acknowledgement.
     await save();
+    await flushEvents();
     if (ack.length) await api("ack", { ids: ack });
     if (fresh.length) {
-      await api("keys", { keys: fresh.map((k) => k.public) });
+      await api("keys", {
+        linked: !!user.link,
+        keys: fresh.map((k) => k.public),
+      });
       for (const k of fresh) k.published = true;
       await save();
     }
@@ -454,6 +595,12 @@ function verifyContact(id, pk) {
       }
       p.approved = true;
       p.blocked = false;
+      await queueEvent(user, {
+        kind: "contact",
+        peer: p.id,
+        pk: p.pk,
+        blocked: false,
+      });
       await save();
       $("modal").close();
       select(p);
@@ -483,7 +630,14 @@ async function manage(p) {
         if (!contact(p.id)) user.peers.push(p);
         p.blocked = true;
         p.approved = false;
+        await queueEvent(user, {
+          kind: "contact",
+          peer: p.id,
+          pk: p.pk,
+          blocked: true,
+        });
         await save();
+        await flushEvents();
         $("modal").close();
         render();
       },
@@ -522,10 +676,12 @@ $("compose").onsubmit = (e) => {
       text,
       at: Date.now(),
     });
+    await queueEvent(user, messageEvent(user.messages.at(-1)), m.mid);
     if (selected === peer.id && field.value === text) field.value = "";
     await save();
     render();
     $("messages").scrollTop = $("messages").scrollHeight;
+    await flushEvents();
   });
 };
 
@@ -717,6 +873,7 @@ function settings() {
     ),
   ];
   if (!$("inbox").hidden) {
+    if (linkSupported) items.unshift(button("Link a browser", linkDialog));
     const provider = node("p", "", "hint");
     items.push(
       button(
@@ -892,3 +1049,59 @@ setInterval(() => {
     await save();
   });
 }, 2000);
+
+function linkDialog() {
+  const pass = node("input", "");
+  pass.type = "password";
+  pass.placeholder = "Confirm your password";
+  pass.ariaLabel = "Confirm your password";
+  pass.autocomplete = "current-password";
+  modal(
+    "Link a browser",
+    node(
+      "p",
+      "A link file contains your encrypted identity, contacts, room key and chat history. Transfer it directly to a trusted device. On that device, choose Link this browser.",
+    ),
+    node(
+      "p",
+      "Both devices have full account access. You cannot revoke one independently. A stolen sync key can expose past and future linked messages. Delete the file after linking.",
+      "hint",
+    ),
+    pass,
+    button("Download encrypted file", async () => {
+      if (!online) throw Error("Sync this browser before linking.");
+      let verified;
+      try {
+        verified = await unlock(
+          user.id,
+          pass.value,
+          JSON.parse(localStorage.getItem(boxId(user.id))),
+        );
+      } catch {
+        throw Error("Incorrect password.");
+      }
+      if (verified.user.pk !== user.pk) throw Error("Account mismatch");
+      pass.value = "";
+      if (!user.link) {
+        await api("link");
+        user.link = startLink();
+        await save();
+      }
+      await sync();
+      if (!online) throw Error("Sync incomplete. Try again.");
+      const box = await lock(user, vault);
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify({ format: "LurkChat link 1", box })], {
+          type: "application/octet-stream",
+        }),
+      );
+      const a = node("a", "Download");
+      a.href = url;
+      a.download = "LurkChat.lurkchat";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      $("modal").close();
+      notify("Use Link this browser on your other device.");
+    }),
+  );
+}

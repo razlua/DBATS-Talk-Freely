@@ -63,6 +63,40 @@ async function handle(req, db) {
     409,
     "Request already used",
   );
+  // Additive migration for existing installations, only on an explicit link.
+  if (op === "link") {
+    await db.batch([
+      sql(
+        "CREATE TABLE IF NOT EXISTS device_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, eid TEXT NOT NULL, iv TEXT NOT NULL, ct TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(owner,eid));",
+      ),
+      sql(
+        "CREATE INDEX IF NOT EXISTS device_cursor ON device_events(owner,seq);",
+      ),
+    ]);
+    return { ok: true };
+  }
+  if (op === "deviceWrite") {
+    check(uuid(d.eid));
+    binary(d.iv, 12);
+    const length = binary(d.ct).length;
+    check(length >= 17 && length <= 48000);
+    await db.batch([
+      sql(
+        "INSERT OR IGNORE INTO device_events(owner,eid,iv,ct,created) VALUES(?,?,?,?,?)",
+        id,
+        d.eid,
+        d.iv,
+        d.ct,
+        Date.now(),
+      ),
+      sql(
+        "DELETE FROM device_events WHERE owner=? AND created<?",
+        id,
+        Date.now() - 30 * 86400000,
+      ),
+    ]);
+    return { ok: true };
+  }
   if (op === "network") return { provider: req.cf?.asOrganization || null };
   if (op === "globalRead") {
     const rows = await sql(
@@ -115,7 +149,9 @@ async function handle(req, db) {
     return { ok: true };
   }
   if (op === "sync") {
-    const [, contacts, incoming, messages] = await db.batch([
+    const linked = d.cursor !== undefined;
+    if (linked) check(Number.isSafeInteger(d.cursor) && d.cursor >= 0);
+    const [, contacts, incoming, messages, events, available] = await db.batch([
       sql("DELETE FROM nonces WHERE ts<?", Date.now() - 240000),
       sql(
         "SELECT a.peer,a.state,b.state='approved' AS mutual,u.pk FROM contacts a JOIN users u ON a.peer=u.id LEFT JOIN contacts b ON b.owner=a.peer AND b.peer=a.owner WHERE a.owner=?",
@@ -130,8 +166,21 @@ async function handle(req, db) {
         'SELECT mid,sender AS "from",recipient AS "to",tag,enc,ct,sig FROM inbox WHERE recipient=? ORDER BY rowid LIMIT 20',
         id,
       ),
+      ...(linked
+        ? [
+            sql(
+              "SELECT seq,eid,iv,ct FROM device_events WHERE owner=? AND seq>? ORDER BY seq LIMIT 20",
+              id,
+              d.cursor,
+            ),
+            sql("SELECT tag FROM prekeys WHERE owner=? AND used=0", id),
+          ]
+        : []),
     ]);
     return {
+      linkVersion: 1,
+      events: events?.results,
+      available: available?.results.map((row) => row.tag),
       pk,
       contacts: contacts.results,
       incoming: incoming.results,
@@ -146,11 +195,14 @@ async function handle(req, db) {
         binary(k.pub, 1216);
         binary(k.sig, 4627);
         return sql(
-          "INSERT OR IGNORE INTO prekeys(tag,owner,pub,sig) VALUES(?,?,?,?)",
+          d.linked
+            ? "INSERT OR IGNORE INTO prekeys(tag,owner,pub,sig) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM prekeys WHERE owner=? AND used=0)<8"
+            : "INSERT OR IGNORE INTO prekeys(tag,owner,pub,sig) VALUES(?,?,?,?)",
           k.tag,
           id,
           k.pub,
           k.sig,
+          ...(d.linked ? [id] : []),
         );
       }),
     );

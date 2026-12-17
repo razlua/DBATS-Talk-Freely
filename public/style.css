@@ -682,3 +682,8 @@ aside {
 .setting select {
   max-width: 56%;
 }
+#import {
+  display: block;
+  color: var(--accent);
+  margin: 10px auto 0;
+}

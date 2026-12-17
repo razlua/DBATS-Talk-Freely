@@ -96,3 +96,24 @@ test("padded messages have equal length and encrypted read receipts update only 
   assert(!a.messages[1].read);
   assert.equal(a.messages.length, 2);
 });
+
+import { startLink, applyEvent } from "../src/devices.js";
+test("separately linked browsers decrypt replenished prekeys and deduplicate encrypted history", async () => {
+  const alice = { ...identity("alice"), approved: true };
+  const bob = { ...identity("bobby"), link: startLink(), approved: true };
+  const linked = structuredClone(bob);
+  const key = await prekey(bob);
+  bob.keys.push(key);
+  const packet = await seal(alice, bob, key.public, "test private DM");
+  await receive(linked, alice, packet);
+  assert.equal(linked.messages[0].text, "test private DM");
+  const event = linked.link.pending[0];
+  assert(!JSON.stringify(event).includes("test private DM"));
+  await assert.rejects(applyEvent(bob, { ...event, ct: alter(event.ct) }));
+  await assert.rejects(applyEvent({ ...bob, link: startLink() }, event));
+  await applyEvent(bob, event);
+  await applyEvent(bob, event);
+  assert.equal(bob.messages.length, 1);
+  assert.equal(bob.keys.length, 0);
+  await assert.rejects(receive(bob, alice, packet));
+});

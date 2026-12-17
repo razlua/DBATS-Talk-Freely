@@ -1,3 +1,4 @@
+import { derive, consumeTag, messageEvent, queueEvent } from "./devices.js";
 import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import { CipherSuite, Aes256Gcm, HkdfSha512 } from "@hpke/core";
 import { XWing } from "@hpke/hybridkem-x-wing";
@@ -44,10 +45,13 @@ export async function fingerprint(id, pk) {
     .join(" ");
 }
 export async function prekey(user) {
-  const pair = await suite.kem.generateKeyPair();
+  const tag = crypto.randomUUID();
+  const pair = user.link
+    ? await suite.kem.deriveKeyPair(await derive(user, "prekey", tag))
+    : await suite.kem.generateKeyPair();
   const key = {
     owner: user.id,
-    tag: crypto.randomUUID(),
+    tag,
     pub: encode(await suite.kem.serializePublicKey(pair.publicKey)),
   };
   return {
@@ -122,17 +126,29 @@ export async function receive(user, peer, m) {
   )
     throw Error("Untrusted sender or modified message");
   const key = user.keys.find((k) => k.public.tag === m.tag);
-  if (!key || user.messages.some((item) => item.mid === m.mid))
+  if (
+    (!key && !user.link) ||
+    !uuid(m.tag) ||
+    user.link?.spent.includes(m.tag) ||
+    user.messages.some((item) => item.mid === m.mid)
+  )
     throw Error("Replayed or unknown message");
-  const recipientKey = await suite.kem.deserializePrivateKey(
-    decode(key.secret, 32),
-  );
+  const recipientKey = key
+    ? await suite.kem.deserializePrivateKey(decode(key.secret, 32))
+    : (await suite.kem.deriveKeyPair(await derive(user, "prekey", m.tag)))
+        .privateKey;
   const pt = await suite.open(
     { recipientKey, enc: decode(m.enc, 1120), info: context(m) },
     decode(m.ct),
   );
   const { text, read } = unpack(pt);
   if (read) {
+    await queueEvent(
+      user,
+      { kind: "read", peer: peer.id, ids: read, tag: m.tag },
+      m.mid,
+    );
+    consumeTag(user, m.tag);
     user.keys = user.keys.filter((k) => k !== key);
     for (const entry of user.messages) {
       if (entry.mine && entry.peer === peer.id && read.includes(entry.mid))
@@ -141,15 +157,18 @@ export async function receive(user, peer, m) {
     return "receipt";
   }
   if (!text.trim() || text.length > 4000) throw Error("Invalid message");
-  user.keys = user.keys.filter((k) => k !== key);
-  user.messages.push({
+  const entry = {
     peer: peer.id,
     mid: m.mid,
     text,
     at: Date.now(),
     mine: false,
     receiptPending: !!user.receipts,
-  });
+  };
+  await queueEvent(user, messageEvent(entry, m.tag), m.mid);
+  consumeTag(user, m.tag);
+  user.keys = user.keys.filter((k) => k !== key);
+  user.messages.push(entry);
   return "message";
 }
 export async function vaultKey(pass, salt = encode(random(16))) {

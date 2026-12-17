@@ -142,3 +142,27 @@ test("Global Chat is opt-in, authenticated, rate limited and respects blocks and
   assert.deepEqual((await send(a, "globalRead")).posts, []);
   await send(a, "globalPost", post, 429);
 });
+
+test("encrypted device journal is signed, idempotent and isolated per account", async () => {
+  const call = fixture(),
+    a = identity("alice"),
+    b = identity("bobby");
+  for (const u of [a, b])
+    await call(signedRequest(u, "register", { pk: u.pk }));
+  await call(signedRequest(a, "link"));
+  const row = {
+    eid: crypto.randomUUID(),
+    iv: btoa("a".repeat(12)),
+    ct: btoa("b".repeat(32)),
+  };
+  await call(signedRequest(a, "deviceWrite", row));
+  await call(signedRequest(a, "deviceWrite", row));
+  await call(signedRequest(a, "deviceWrite", { ...row, ct: "plaintext" }), 400);
+  const sync = (u, cursor) => call(signedRequest(u, "sync", { cursor }));
+  const state = await sync(a, 0);
+  assert.equal(state.events.length, 1);
+  assert.equal(state.events[0].ct, row.ct);
+  assert.deepEqual((await sync(a, state.events[0].seq)).events, []);
+  assert.deepEqual((await sync(b, 0)).events, []);
+  assert.equal((await call(signedRequest(a, "sync"))).events, undefined);
+});

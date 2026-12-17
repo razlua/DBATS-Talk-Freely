@@ -15,3 +15,5 @@ CREATE TABLE IF NOT EXISTS reports(reporter TEXT, subject TEXT, reason TEXT, cre
 CREATE TABLE IF NOT EXISTS global_posts(mid TEXT PRIMARY KEY, author TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS global_recent ON global_posts(created);
 CREATE INDEX IF NOT EXISTS global_author ON global_posts(author,created);
+CREATE TABLE IF NOT EXISTS device_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, eid TEXT NOT NULL, iv TEXT NOT NULL, ct TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(owner,eid));
+CREATE INDEX IF NOT EXISTS device_cursor ON device_events(owner,seq);

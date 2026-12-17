@@ -24,6 +24,17 @@ Open http://localhost:3000 in two browser profiles. The preview runs the Worker 
 4. Send a message. The other browser polls every ten seconds while visible. A sender can queue up to the recipient's remaining supply of eight one-time keys while that recipient is offline. The recipient replenishes the pool on sync.
 5. **Contact details** offers blocking and metadata-only reporting. **Lock** reloads the app and drops the open vault from application state.
 
+## Link another browser or phone
+
+Use the same LurkChat site on both devices. A password only unlocks an existing vault. Do not register your ID again.
+
+1. Unlock the original browser and open **Settings & browser checks → Link a browser**. Confirm your password and choose **Download encrypted file**.
+2. Transfer the file directly to a trusted device. It contains the encrypted account identity, history, contact pins, current room key and sync secret. Do not send it to support, chat or email.
+3. Choose **Link this browser → Choose link file** on the other device. Select the file, enter the existing ID and password, then choose **Link and unlock**. Delete transfer copies once verified.
+4. Either browser can now use **Unlock account** independently. Sync runs while the tab is visible. The import refuses to overwrite an existing local vault.
+
+Use a fresh export for each device. Browser settings and later room-key changes stay local. Both browsers have full account access and no independent revocation. A device offline for over 30 days can miss history. This feature requires an updated relay, available on lurk.baby/chats. A standalone Worker must also be upgraded before it supports linking.
+
 ## Build and tests
 
 - `npm run build` produces `dist/` including bundled dependencies and third-party notices. The web edition uses JavaScript and WebAssembly. No native build or CMake toolchain is required.
