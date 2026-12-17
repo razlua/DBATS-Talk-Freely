@@ -1,0 +1,504 @@
+import { paint } from "./night.js";
+import { validId, signedRequest } from "./shared.js";
+import {
+  identity,
+  prekey,
+  fingerprint,
+  seal,
+  receive,
+  vaultKey,
+  lock,
+  unlock,
+} from "./crypto.js";
+const $ = (id) => document.getElementById(id);
+paint($("night"));
+let creating = true,
+  user,
+  vault,
+  selected,
+  online = false,
+  busy = false,
+  noticeTimer;
+const boxId = (id) => "dbatsf:v1:" + id;
+const contact = (id) => user.peers.find((p) => p.id === id);
+const node = (tag, text, cls = "") => {
+  const el = document.createElement(tag);
+  el.className = cls;
+  el.textContent = text;
+  return el;
+};
+function button(text, action, cls = "primary") {
+  const el = node("button", text, cls);
+  el.onclick = () => run(action);
+  return el;
+}
+function notify(text) {
+  const el = $("notice");
+  ($("modal").open ? $("modal") : document.body).append(el);
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (el.hidden = true), 6000);
+}
+function modal(title, ...items) {
+  $("notice").hidden = true;
+  $("body").replaceChildren(node("h2", title), ...items);
+  $("modal").showModal();
+}
+$("close").onclick = () => $("modal").close();
+$("about").onclick = () =>
+  modal(
+    "Privacy & security",
+    node(
+      "p",
+      "DBATSF encrypts messages in your browser with hybrid X-Wing HPKE. Verify each contact’s full fingerprint through a trusted channel before chatting.",
+    ),
+    node(
+      "p",
+      "The relay sees IDs, contact relationships, timing and message sizes. No account recovery. Pending independent review. Avoid sensitive conversations.",
+    ),
+  );
+async function run(action) {
+  if (busy) return notify("Please wait for the current operation.");
+  busy = true;
+  try {
+    await action();
+  } catch (e) {
+    notify(e.message || "Something went wrong.");
+  } finally {
+    busy = false;
+  }
+}
+function mode(create) {
+  creating = create;
+  $("create").classList.toggle("selected", create);
+  $("unlock").classList.toggle("selected", !create);
+  $("heading").textContent = create ? "Create your ID" : "Welcome back";
+  $("intro").textContent = create
+    ? "No email or phone number required."
+    : "Unlock the encrypted vault saved in this browser.";
+  $("pass").autocomplete = create ? "new-password" : "current-password";
+  $("submit").firstChild.textContent = create
+    ? "Create account "
+    : "Unlock account ";
+}
+$("create").onclick = () => mode(true);
+$("unlock").onclick = () => mode(false);
+$("show").onclick = () => {
+  const hidden = $("pass").type === "password";
+  $("pass").type = hidden ? "text" : "password";
+  $("show").ariaLabel = hidden ? "Hide password" : "Show password";
+};
+$("logout").onclick = () => location.reload();
+$("back").onclick = () => {
+  selected = null;
+  render();
+};
+async function api(op, data) {
+  const response = await fetch(API_ORIGIN + "/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(signedRequest(user, op, data)),
+    credentials: "same-origin",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result)
+    throw Error(result?.error || "Relay unavailable");
+  return result;
+}
+async function save() {
+  const value = JSON.stringify(await lock(user, vault));
+  try {
+    localStorage.setItem(boxId(user.id), value);
+  } catch {
+    online = false;
+    render();
+    throw Error(
+      "Vault could not be saved. Free browser storage before continuing.",
+    );
+  }
+}
+async function login(id, pass, create) {
+  const stored = localStorage.getItem(boxId(id));
+  if (create) {
+    if (stored)
+      throw Error("This ID already has a local vault. Choose Unlock account.");
+    user = identity(id);
+    vault = await vaultKey(pass);
+    user.pending = true;
+    await save();
+  } else {
+    if (!stored) throw Error("No vault for that ID in this browser.");
+    try {
+      ({ user, vault } = await unlock(id, pass, JSON.parse(stored)));
+    } catch {
+      throw Error("Wrong password or damaged vault.");
+    }
+  }
+  if (user.pending) {
+    try {
+      await api("register", { pk: user.pk });
+    } catch (e) {
+      if (e.message !== "ID already taken")
+        throw Error("Registration incomplete. Unlock this ID to retry.");
+      try {
+        await api("sync");
+      } catch (err) {
+        if (err.message === "Invalid account signature") {
+          localStorage.removeItem(boxId(id));
+          throw Error("ID already taken. Choose another.");
+        }
+        throw err;
+      }
+    }
+    delete user.pending;
+    await save();
+  }
+  $("auth").reset();
+  $("entry").hidden = true;
+  $("inbox").hidden = false;
+  render();
+  await sync();
+}
+$("auth").onsubmit = (e) => {
+  e.preventDefault();
+  const id = $("id").value,
+    pass = $("pass").value,
+    create = creating;
+  if (!navigator.locks || !crypto.subtle)
+    return notify("Use a modern browser over HTTPS or localhost.");
+  if (!validId(id)) return notify("Choose a valid lowercase ID.");
+  run(async () => {
+    $("submit").disabled = $("create").disabled = $("unlock").disabled = true;
+    $("submit").firstChild.textContent = "Working… ";
+    try {
+      await new Promise((resolve, reject) => {
+        navigator.locks
+          .request(boxId(id), { ifAvailable: true }, async (held) => {
+            if (!held) throw Error("This account is open in another tab.");
+            await login(id, pass, create);
+            resolve();
+            await new Promise(() => {}); // Hold until the page closes or locks.
+          })
+          .catch(reject);
+      });
+    } finally {
+      $("submit").disabled =
+        $("create").disabled =
+        $("unlock").disabled =
+          false;
+      mode(create);
+    }
+  });
+};
+async function sync() {
+  try {
+    const state = await api("sync");
+    if (state.pk !== user.pk) throw Error("Account identity mismatch");
+    for (const p of user.peers) p.mutual = false;
+    for (const row of [...state.contacts, ...state.incoming]) {
+      if (!validId(row.peer)) throw Error("Invalid directory entry");
+      let p = contact(row.peer);
+      if (!p) {
+        p = { id: row.peer, pk: row.pk, approved: false };
+        user.peers.push(p);
+      }
+      p.changed = p.pk !== row.pk;
+      p.mutual = !!row.mutual && row.state === "approved" && !p.changed;
+      if (row.state === "blocked") p.blocked = true;
+    }
+    const ack = [];
+    for (const m of state.messages) {
+      const peer = contact(m.from);
+      if (!peer || peer.changed) continue;
+      if (peer.blocked) {
+        user.keys = user.keys.filter((k) => k.public.tag !== m.tag);
+      } else if (!user.messages.some((item) => item.mid === m.mid)) {
+        try {
+          await receive(user, peer, m);
+          if (selected !== peer.id) peer.unread = true;
+        } catch {
+          notify("Rejected a message that failed verification.");
+          continue;
+        }
+      }
+      ack.push(m.mid);
+    }
+    while (user.keys.length < 8) user.keys.push(await prekey(user));
+    const fresh = user.keys.filter((k) => !k.published);
+    // Persist key material and accepted deliveries before publication or acknowledgement.
+    await save();
+    if (ack.length) await api("ack", { ids: ack });
+    if (fresh.length) {
+      await api("keys", { keys: fresh.map((k) => k.public) });
+      for (const k of fresh) k.published = true;
+      await save();
+    }
+    online = true;
+  } catch (e) {
+    online = false;
+    notify("Sync failed. " + e.message);
+  }
+  render();
+}
+setInterval(() => {
+  if (!$("inbox").hidden && !busy && !document.hidden) run(sync);
+}, 10000);
+$("status").onclick = () => run(sync);
+function select(p) {
+  if (selected !== p.id) $("message").value = "";
+  selected = p.id;
+  p.unread = false;
+  render();
+}
+function render() {
+  $("inbox").classList.toggle("open", !!selected);
+  $("me").replaceChildren("@" + user.id, node("small", "My fingerprint"));
+  $("status").textContent = online ? "Synced" : "Offline · Retry";
+  $("contacts").replaceChildren();
+  for (const p of user.peers) {
+    const row = button(
+      "@" + p.id,
+      () => select(p),
+      selected === p.id ? "active" : "",
+    );
+    row.onclick = () => select(p);
+    row.append(
+      node(
+        "small",
+        p.blocked
+          ? "Blocked"
+          : p.changed
+            ? "Identity changed"
+            : !p.approved
+              ? "Verify contact"
+              : !p.mutual
+                ? "Awaiting approval"
+                : p.unread
+                  ? "New message"
+                  : "Verified",
+      ),
+    );
+    $("contacts").append(row);
+  }
+  if (!user.peers.length)
+    $("contacts").append(node("p", "No conversations yet."));
+  const p = contact(selected);
+  const ready = p?.approved && p.mutual && !p.blocked && !p.changed;
+  $("title").textContent = p ? "@" + p.id : "Messages";
+  $("manage").hidden = !p;
+  $("compose").hidden = !ready;
+  $("message").disabled = !online;
+  const pane = $("messages");
+  const bottom =
+    pane.scrollHeight - pane.scrollTop - pane.clientHeight < 50 ||
+    pane.dataset.id !== selected;
+  pane.dataset.id = selected;
+  pane.replaceChildren();
+  const history = user.messages.filter((m) => m.peer === selected);
+  if (!ready || !history.length) {
+    const card = node("div", "", "empty");
+    const img = node("img", "");
+    img.src = "bat.svg";
+    img.alt = "";
+    const [heading, description] = !p
+      ? ["Talk freely.", "Start with a user ID and verify their fingerprint."]
+      : p.blocked
+        ? ["Contact blocked", "New messages are disabled."]
+        : p.changed
+          ? [
+              "Identity changed",
+              "This key doesn't match your saved contact. Messaging is disabled.",
+            ]
+          : !p.approved
+            ? [
+                "Verify contact",
+                "Request their fingerprint through a trusted channel.",
+              ]
+            : !p.mutual
+              ? [
+                  "Awaiting approval",
+                  "Share your fingerprint with this contact through a trusted channel.",
+                ]
+              : [
+                  "Ready to talk",
+                  "Both contacts approved. Messages are end-to-end encrypted.",
+                ];
+    card.append(img, node("h2", heading), node("p", description));
+    if (!p) card.append(button("New conversation", add));
+    else if (!p.blocked && !p.changed && !p.approved)
+      card.append(button("Verify & approve", () => verifyContact(p.id, p.pk)));
+    else if (!p.mutual && !p.changed && !p.blocked)
+      card.append(button("My fingerprint", myCode));
+    pane.append(card);
+  }
+  if (ready)
+    for (const m of history) {
+      const item = node("div", m.text, "bubble" + (m.mine ? " mine" : ""));
+      item.append(
+        node(
+          "small",
+          new Date(m.at).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        ),
+      );
+      pane.append(item);
+    }
+  if (bottom) pane.scrollTop = pane.scrollHeight;
+}
+async function myCode() {
+  const fp = await fingerprint(user.id, user.pk);
+  modal(
+    "Your fingerprint",
+    node(
+      "p",
+      "Share this code in person or over a trusted channel so your contact can verify @" +
+        user.id +
+        ".",
+    ),
+    node("code", fp),
+    button("Copy fingerprint", async () => {
+      await navigator.clipboard.writeText(fp);
+      notify("Copied");
+    }),
+  );
+}
+$("me").onclick = () => run(myCode);
+function add() {
+  const field = node("input", "");
+  field.placeholder = "User ID";
+  field.ariaLabel = "Contact ID";
+  field.maxLength = 25;
+  modal(
+    "New conversation",
+    field,
+    button("Find contact", async () => {
+      const id = field.value.trim().replace(/^@/, "");
+      if (!validId(id) || id === user.id)
+        throw Error("Enter another valid user ID.");
+      if (contact(id)) {
+        select(contact(id));
+        $("modal").close();
+        return;
+      }
+      const { pk } = await api("lookup", { peer: id });
+      verifyContact(id, pk);
+    }),
+  );
+}
+$("add").onclick = add;
+function verifyContact(id, pk) {
+  const field = node("input", "");
+  field.placeholder = "Paste their fingerprint";
+  field.ariaLabel = "Fingerprint";
+  field.autocomplete = "off";
+  modal(
+    "Verify @" + id,
+    node(
+      "p",
+      "Ask them to open My fingerprint. Get their full code in person or through a trusted channel.",
+    ),
+    field,
+    button("Approve contact", async () => {
+      const expected = await fingerprint(id, pk);
+      if (
+        expected.replaceAll(" ", "") !==
+        field.value.replace(/\s/g, "").toUpperCase()
+      )
+        throw Error("Fingerprint mismatch. Do not approve.");
+      await api("approve", { peer: id, pk });
+      let p = contact(id);
+      if (!p) {
+        p = { id, pk };
+        user.peers.push(p);
+      }
+      p.approved = true;
+      p.blocked = false;
+      await save();
+      $("modal").close();
+      select(p);
+      await sync();
+    }),
+  );
+}
+$("manage").onclick = () =>
+  run(async () => {
+    const p = contact(selected);
+    const reason = node("select", "");
+    reason.ariaLabel = "Report reason";
+    for (const type of ["spam", "harassment", "impersonation"])
+      reason.add(new Option(type, type));
+    modal(
+      "@" + p.id,
+      node("p", "Saved fingerprint"),
+      node("code", await fingerprint(p.id, p.pk)),
+      button(
+        p.blocked ? "Verify to unblock" : "Block contact",
+        async () => {
+          if (p.blocked) return verifyContact(p.id, p.pk);
+          await api("block", { peer: p.id });
+          p.blocked = true;
+          p.approved = false;
+          await save();
+          $("modal").close();
+          render();
+        },
+        "secondary",
+      ),
+      node(
+        "p",
+        "Reports send both IDs and a reason to the operator. Message content stays private.",
+      ),
+      reason,
+      button(
+        "Submit report",
+        async () => {
+          await api("report", { peer: p.id, reason: reason.value });
+          $("modal").close();
+          notify("Report submitted");
+        },
+        "secondary",
+      ),
+    );
+  });
+$("compose").onsubmit = (e) => {
+  e.preventDefault();
+  const field = $("message"),
+    text = field.value,
+    peer = contact(selected);
+  if (!text.trim() || !online || !peer?.mutual) return;
+  run(async () => {
+    const key = await api("key", { peer: peer.id });
+    const m = await seal(user, peer, key, text);
+    await api("send", { peer: peer.id, message: m });
+    user.messages.push({
+      peer: peer.id,
+      mid: m.mid,
+      mine: true,
+      text,
+      at: Date.now(),
+    });
+    if (selected === peer.id && field.value === text) field.value = "";
+    await save();
+    render();
+    $("messages").scrollTop = $("messages").scrollHeight;
+  });
+};
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
+if (!API_ORIGIN && location.hostname.endsWith(".github.io")) {
+  $("intro").textContent =
+    "The Cloudflare relay hasn’t been configured yet. Registration is offline.";
+  $("submit").disabled =
+    $("id").disabled =
+    $("pass").disabled =
+    $("unlock").disabled =
+    $("create").disabled =
+      true;
+}
