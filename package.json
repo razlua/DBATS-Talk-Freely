@@ -1,0 +1,28 @@
+{
+  "name": "dbatsf",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test",
+    "dev": "npm run build && wrangler dev --local",
+    "db:local": "wrangler d1 execute DB --local --file=worker/schema.sql",
+    "preview": "npm run build && node preview.js",
+    "setup:cloudflare": "node setup-cloudflare.js"
+  },
+  "dependencies": {
+    "@hpke/core": "1.10.1",
+    "@hpke/hybridkem-x-wing": "0.7.1",
+    "@noble/post-quantum": "0.8.0",
+    "hash-wasm": "4.13.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261216.0",
+    "prettier": "3.10.3",
+    "wrangler": "4.176.0"
+  }
+}

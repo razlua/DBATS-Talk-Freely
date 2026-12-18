@@ -1,0 +1,192 @@
+"""Run against the local Wrangler simulator with Python Playwright and Chromium."""
+import os
+import secrets
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
+    payloads=[]
+    ids = ["test" + secrets.token_hex(4) for _ in range(2)]
+    pages = []
+    codes = []
+    password = secrets.token_hex(12)
+    for i, name in enumerate(ids):
+        ctx = browser.new_context(viewport=({"width": 390, "height": 844} if i else {"width": 1366, "height": 850}))
+        if i==0: pw_a_context=ctx
+        p=ctx.new_page()
+        pages.append(p)
+        p.set_default_timeout(16000)
+        p.on("pageerror", lambda e: print(e.stack))
+        p.on("console", lambda m: print(m.text[:250]) if m.type=="error" else None)
+        p.on("response", lambda r: print(r.status, r.text()[:100]) if r.status>=400 else None)
+        p.on("request",lambda r: payloads.append(r.post_data) if r.method=="POST" else None)
+        p.goto(os.environ.get("DBATSF_TEST_ORIGIN","http://localhost:8787"))
+        p.screenshot(path=f"../dbatsf-{i}.png")
+        p.fill("#id", name)
+        p.fill("#pass", password)
+        p.click("#submit")
+        try:
+            p.get_by_text("Synced",exact=True).wait_for(state="attached")
+        except Exception:
+            print(p.locator("body").inner_text())
+            raise
+        p.get_by_text("Isolation tutorial",exact=True).wait_for()
+        if i==0:
+            p.get_by_text("Apply privacy settings").click()
+            p.click("#settings")
+            assert p.locator('[aria-label="Auto-lock"]').input_value()=="1"
+            assert p.locator('[aria-label="DM encryption"]').input_value()=="on"
+            assert p.locator('[aria-label="Send read receipts"]').input_value()=="off"
+            p.click("#close")
+        else:
+            p.get_by_text("Skip for now").click()
+        p.click("#me")
+        codes.append(p.locator("code").inner_text())
+        p.click("#close")
+    a,b=pages
+    for i,p in enumerate(pages):
+        p.click("#add")
+        p.fill('[aria-label="Contact ID"]',ids[1-i])
+        p.get_by_text("Find contact").click()
+        if p.locator("dialog").is_visible() and p.locator('[aria-label="Fingerprint"]').count()==0:
+            p.wait_for_timeout(300)
+        if not p.locator("dialog").is_visible():
+            p.get_by_text("Verify & approve").click()
+        p.fill('[aria-label="Fingerprint"]', codes[1-i])
+        p.get_by_text("Approve contact").click()
+        p.locator("dialog").wait_for(state="hidden")
+        p.wait_for_timeout(500)
+    for page,key,label in [(b,"Send read receipts","Send read receipts saved"),(a,"DM encryption","DM encryption saved")]:
+        page.click("#back") if page==b else None
+        page.click("#settings")
+        if key=="DM encryption":
+            page.select_option(f'[aria-label="{key}"]',"off")
+            page.get_by_text(label,exact=True).wait_for()
+        page.select_option(f'[aria-label="{key}"]',"on")
+        page.get_by_text(label,exact=True).wait_for()
+        page.click("#close")
+    b.click("#contacts button")
+    a.click("#status")
+    a.fill("#message", "private browser test")
+    a.click("#compose button")
+    a.locator(".mine").wait_for()
+    b.bring_to_front()
+    b.click("#status")
+    b.locator(".bubble").wait_for()
+    assert "private browser test" in b.locator(".bubble").inner_text()
+    assert "private browser test" not in b.evaluate("JSON.stringify(localStorage)")
+    b.wait_for_timeout(3500)
+    a.bring_to_front()
+    a.click("#status")
+    a.locator(".mine small",has_text="Read").wait_for()
+    a.click("#logout")
+    a.click("#unlock")
+    a.fill("#id", ids[0])
+    a.fill("#pass", password)
+    a.click("#submit")
+    a.get_by_text("Synced",exact=True).wait_for(state="attached")
+    a.locator("#contacts button").click()
+    a.locator(".mine").wait_for()
+    print("PASS: registration, verification, delivery, encrypted local history, lock/unlock")
+
+    a.click("#settings")
+    a.get_by_text("Link a browser",exact=True).click()
+    a.fill('[aria-label="Confirm your password"]',password)
+    with a.expect_download() as download:
+        a.get_by_text("Download encrypted file").click()
+    data=download.value.path().read_bytes()
+    assert password.encode() not in data and b"private browser test" not in data
+    c=browser.new_page()
+    c.set_default_timeout(16000)
+    c.on("request",lambda r: payloads.append(r.post_data) if r.method=="POST" else None)
+    c.goto(os.environ.get("DBATSF_TEST_ORIGIN","http://localhost:8787"))
+    c.click("#import")
+    with c.expect_file_chooser() as picker:
+        c.get_by_text("Choose link file").click()
+    picker.value.set_files({"name":"account.lurkchat","mimeType":"application/octet-stream","buffer":data})
+    c.fill("#id",ids[0])
+    c.fill("#pass","wrong password")
+    c.click("#submit")
+    c.get_by_text("Incorrect ID, password or link file.",exact=False).wait_for()
+    assert not c.evaluate("localStorage.length")
+    c.fill("#pass",password)
+    c.click("#submit")
+    c.get_by_text("Synced",exact=True).wait_for(state="attached")
+    c.click("#contacts button")
+    c.locator(".mine").wait_for()
+    a.close()
+    c.fill("#message","sent from linked browser")
+    c.click("#compose button")
+    c.get_by_text("sent from linked browser").wait_for()
+    b.click("#status")
+    b.get_by_text("sent from linked browser").wait_for()
+    b.fill("#message","reply for both browsers")
+    b.click("#compose button")
+    b.get_by_text("reply for both browsers").wait_for()
+    c.click("#status")
+    c.get_by_text("reply for both browsers").wait_for()
+    a=pages[0]=pw_a_context.new_page()
+    a.set_default_timeout(16000)
+    a.goto(os.environ.get("DBATSF_TEST_ORIGIN","http://localhost:8787"))
+    a.fill("#pass",password)
+    a.click("#submit")
+    a.get_by_text("Synced",exact=True).wait_for(state="attached")
+    a.click("#contacts button")
+    a.get_by_text("sent from linked browser").wait_for()
+    a.get_by_text("reply for both browsers").wait_for()
+    c.close()
+    print("PASS: file linking, password rejection, independent delivery and two-way history sync")
+
+    a.click("#settings")
+    a.get_by_text("No unexpected scripts observed").wait_for()
+    a.select_option("[aria-label='Auto-lock']","5")
+    a.get_by_text("Auto-lock saved").wait_for()
+    a.evaluate("""()=>{const el=document.createElement('script');el.type='application/json';document.body.append(el);el.remove()}""")
+    a.get_by_text("Run checks again").click()
+    a.get_by_text("Unexpected script element").wait_for()
+    a.click("#close")
+    a.click("#global")
+    a.get_by_text("Set up room key").click()
+    a.get_by_text("Generate key").click()
+    secret=a.locator('[aria-label="Room key"]').input_value()
+    a.get_by_text("Save room key").click()
+    a.get_by_text("Start the conversation").wait_for()
+    a.fill("#post","<em>public test</em>")
+    a.click("#publish button")
+    a.get_by_text("Post to Global Chat").click()
+    a.locator(".public-post").wait_for()
+    assert a.locator(".public-post em").count()==0
+    b.click("#back")
+    b.click("#global")
+    b.get_by_text("Set up room key").click()
+    b.fill('[aria-label="Room key"]',secret)
+    b.get_by_text("Save room key").click()
+    b.locator(".public-post").wait_for()
+    assert "private browser test" not in b.inner_text("#messages")
+    b.get_by_text("Block / report").click()
+    b.get_by_text("Block contact").click()
+    b.locator(".public-post").wait_for(state="hidden")
+    a.get_by_text("Remove",exact=True).click()
+    a.get_by_text("Remove post",exact=True).click()
+    a.locator(".public-post").wait_for(state="hidden")
+    print("PASS: encrypted read receipt, room key exchange, visibility, escaping, blocking, removal and script checks")
+    for value in [secret,"<em>public test</em>","private browser test",password]:
+        assert all(value not in payload for payload in payloads)
+    print("PASS: keys, passwords and DM / room plaintext absent from request bodies")
+    n=browser.new_page(viewport={"width":390,"height":844})
+    n.set_default_timeout(12000)
+    n.goto(os.environ.get("DBATSF_TEST_ORIGIN","http://localhost:8787"))
+    for name in ["privacy","terms"]:
+        with n.expect_popup() as popup:
+            n.click(f'#agreement a[href="{name}.html"]')
+        policy=popup.value
+        policy.wait_for_selector("article h1")
+        assert policy.evaluate("document.body.scrollWidth <= innerWidth")
+        policy.close()
+    n.fill("#id","third"+secrets.token_hex(4))
+    n.fill("#pass",password)
+    n.click("#submit")
+    n.get_by_text("Two accounts already",exact=False).wait_for()
+    assert not n.evaluate("localStorage.length")
+    print("PASS: isolation preset, policy pages and signup cap")
+    browser.close()

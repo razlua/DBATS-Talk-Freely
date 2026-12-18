@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Privacy Policy · LurkChat</title>
+    <link rel="icon" href="bat.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <article class="policy">
+      <nav>
+        <a href="./">← LurkChat</a><a href="terms.html">Terms of Service</a>
+      </nav>
+      <h1>Privacy Policy</h1>
+      <p>LurkChat at lurk.baby/chats · 18 December 2026</p>
+      <p>
+        This notice supplements the
+        <a href="https://lurk.baby/privacy/">site privacy policy</a> for
+        LurkChat. The EU-based owner of lurk.baby is the data controller.
+        Contact <a href="mailto:admin@lurk.baby">admin@lurk.baby</a>. The site
+        is for adults only.
+      </p>
+      <h2>On your device</h2>
+      <p>
+        Your browser stores your ID and an encrypted vault containing your
+        private keys, conversation history, contacts, settings and any room key.
+        LurkChat uses local storage for this. Your password and unencrypted
+        private keys stay on your device. A linked device or exported vault
+        contains a copy of your account.
+      </p>
+      <p>
+        People with access to an unlocked device can see messages. Extensions,
+        malware and scripts running on the same website can compromise your
+        data. Browser checks run locally and cannot detect every change. The
+        optional network check requests the provider name seen by Cloudflare. It
+        cannot confirm whether you use a VPN.
+      </p>
+      <h2>What reaches the service</h2>
+      <p>
+        To deliver chats and manage accounts, Cloudflare hosts the site and
+        processes requests and database records. The relay handles IDs, public
+        keys, signatures, contact requests, approvals, blocks, encrypted
+        messages and delivery information. This reveals who contacts whom,
+        timing and approximate message sizes. Reports include both IDs, a reason
+        and a timestamp.
+      </p>
+      <p>
+        The app encrypts direct messages in the browser. Contacts can keep
+        copies. Optional read receipts can reveal when messages appear on a
+        screen. Anyone with a Global Chat room key can read that room. Its
+        author IDs are visible to the relay.
+      </p>
+      <h2>Network and abuse prevention</h2>
+      <p>
+        Cloudflare receives your IP address and connection information. For our
+        legitimate interest in preventing spam, the chat API stores keyed codes
+        derived from your public IP. It uses separate codes for rate limits and
+        the two-signup cap. Those counters contain no raw IP or account ID. They
+        are pseudonymous. An operator with the key can check a suspected
+        address. Infrastructure logs may contain IP addresses.
+      </p>
+      <h2>Retention</h2>
+      <p>
+        We keep account and contact records, key records, signup codes and
+        reports without an automatic expiry. One-minute rate windows expire and
+        are cleaned up as traffic arrives. The relay removes acknowledged direct
+        messages. Undelivered messages can remain until acknowledged. Encrypted
+        linked-device events older than 30 days are removed on the next sync
+        write for that account. Global Chat shows posts for up to 24 hours and
+        cleans up old posts on new posts.
+      </p>
+      <p>
+        Backups and copies held by recipients can last longer. Local data
+        remains until removed or cleared by the browser. Clearing site data can
+        permanently lock you out and does not delete server records.
+      </p>
+      <h2>Rights and requests</h2>
+      <p>
+        To request access, correction, export, erasure or restriction, to object
+        to processing, or to report a minor’s account, email
+        <a href="mailto:support@lurk.baby">support@lurk.baby</a>. Include only
+        the relevant ID and your request. Never send a password, vault or key.
+        We may need to verify ownership. You may complain to your local data
+        protection authority. See the site policy for provider transfers and
+        other site activity.
+      </p>
+    </article>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "dbatsf-test",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-12-01",
+  "assets": { "directory": "./dist" },
+  "vars": { "APP_ORIGIN": "http://localhost:8787" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dbatsf-test",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+}
