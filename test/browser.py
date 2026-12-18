@@ -30,6 +30,16 @@ with sync_playwright() as pw:
         except Exception:
             print(p.locator("body").inner_text())
             raise
+        p.get_by_text("Isolation tutorial",exact=True).wait_for()
+        if i==0:
+            p.get_by_text("Apply privacy settings").click()
+            p.click("#settings")
+            assert p.locator('[aria-label="Auto-lock"]').input_value()=="1"
+            assert p.locator('[aria-label="DM encryption"]').input_value()=="on"
+            assert p.locator('[aria-label="Send read receipts"]').input_value()=="off"
+            p.click("#close")
+        else:
+            p.get_by_text("Skip for now").click()
         p.click("#me")
         codes.append(p.locator("code").inner_text())
         p.click("#close")
@@ -49,6 +59,9 @@ with sync_playwright() as pw:
     for page,key,label in [(b,"Send read receipts","Send read receipts saved"),(a,"DM encryption","DM encryption saved")]:
         page.click("#back") if page==b else None
         page.click("#settings")
+        if key=="DM encryption":
+            page.select_option(f'[aria-label="{key}"]',"off")
+            page.get_by_text(label,exact=True).wait_for()
         page.select_option(f'[aria-label="{key}"]',"on")
         page.get_by_text(label,exact=True).wait_for()
         page.click("#close")
@@ -160,4 +173,20 @@ with sync_playwright() as pw:
     for value in [secret,"<em>public test</em>","private browser test",password]:
         assert all(value not in payload for payload in payloads)
     print("PASS: keys, passwords and DM / room plaintext absent from request bodies")
+    n=browser.new_page(viewport={"width":390,"height":844})
+    n.set_default_timeout(12000)
+    n.goto(os.environ.get("DBATSF_TEST_ORIGIN","http://localhost:8787"))
+    for name in ["privacy","terms"]:
+        with n.expect_popup() as popup:
+            n.click(f'#agreement a[href="{name}.html"]')
+        policy=popup.value
+        policy.wait_for_selector("article h1")
+        assert policy.evaluate("document.body.scrollWidth <= innerWidth")
+        policy.close()
+    n.fill("#id","third"+secrets.token_hex(4))
+    n.fill("#pass",password)
+    n.click("#submit")
+    n.get_by_text("Two accounts already",exact=False).wait_for()
+    assert not n.evaluate("localStorage.length")
+    print("PASS: isolation preset, policy pages and signup cap")
     browser.close()

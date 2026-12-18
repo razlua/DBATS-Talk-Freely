@@ -70,3 +70,11 @@ If the worktree already exists, reuse it and pull the latest branch first. In th
 2. Register disposable IDs in separate browser profiles, compare both fingerprints, exchange messages, lock and unlock, block a contact and confirm delivery stops. Check the browser network panel for absence of passwords, private keys or message plaintext. Confirm acknowledgements remove inbox rows.
 3. Inspect reports via an authorized D1 console. Establish a moderation policy before onboarding users. Monitor errors and free-tier consumption.
 4. Roll back the Pages build by reverting its release commit and the Worker through Cloudflare version history. Verify compatibility before changes to the schema or vault format. Avoid rolling local keys back or resetting the database because this can break identity and replay protections.
+
+## Abuse controls and policy pages
+
+Publish privacy.html and terms.html beside index.html and check their links. The included documents name the lurk.baby operator and incorporate that site's adult eligibility rules. Obtain legal review of policy text, retention, lawful basis and actual provider settings before production. Review each host separately.
+
+Use a Cloudflare-managed path with a trustworthy CF-Connecting-IP. Where possible, bind a stable random secret of at least 32 bytes as IP_LIMIT_KEY on every instance before enabling the quota. Without a binding the Worker creates one private random key in the D1 limit_config table on first use. Protect the database and avoid exporting that table. Changing the key starts a fresh set of counters. The Worker creates registration_slots and rate_windows and their indexes on demand. No IP backfill or changes to existing accounts are required.
+
+Use edge controls as well. Each admitted request costs a D1 write and rate checks consume database resources. Audit all other public endpoints that write to the same database. A separate legacy Worker cannot enforce the updated handler's limits until it is also upgraded or retired. Use a fresh disposable local database for each browser test run because successful signups consume both available slots.

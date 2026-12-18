@@ -687,3 +687,52 @@ aside {
   color: var(--accent);
   margin: 10px auto 0;
 }
+
+.legalLinks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  margin-top: 10px;
+}
+.legal a,
+.legalLinks a,
+.policy a {
+  color: var(--accent);
+}
+.legal,
+.legalLinks {
+  font-size: 13px;
+  margin-top: 16px;
+}
+#body .step {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+}
+.policy {
+  max-width: 720px;
+  margin: auto;
+  padding: clamp(22px, 6vw, 64px) 24px;
+  line-height: 1.75;
+}
+.policy h1 {
+  font-size: clamp(32px, 6vw, 48px);
+  line-height: 1.1;
+  margin: 32px 0 12px;
+}
+.policy h2 {
+  font-size: 22px;
+  margin: 30px 0 8px;
+  letter-spacing: -0.4px;
+}
+.policy p {
+  color: #cbc9d8;
+  margin-bottom: 15px;
+}
+.policy nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}

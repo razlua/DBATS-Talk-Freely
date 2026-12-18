@@ -62,6 +62,7 @@ $("about").onclick = () =>
   modal(
     "Privacy & security",
     button("Check browser", settings, "secondary"),
+    legalLinks(),
     node(
       "p",
       "LurkChat encrypts direct messages in your browser with hybrid X-Wing HPKE. Verify each contact’s full fingerprint through a trusted channel before chatting.",
@@ -84,6 +85,7 @@ async function run(action) {
 }
 function mode(create) {
   creating = create;
+  $("agreement").hidden = !create;
   if (create) transfer = null;
   $("import").textContent = transfer ? "Cancel import" : "Link this browser";
   $("randomId").hidden = !create;
@@ -173,7 +175,9 @@ async function api(op, data, nonce) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result)
-    throw Error(result?.error || "Relay unavailable");
+    throw Object.assign(Error(result?.error || "Relay unavailable"), {
+      status: response.status,
+    });
   return result;
 }
 async function save() {
@@ -233,10 +237,15 @@ async function login(id, pass, create, file) {
       throw Error("Wrong password or damaged vault.");
     }
   }
+  const firstLogin = !!user.pending;
   if (user.pending) {
     try {
       await api("register", { pk: user.pk });
     } catch (e) {
+      if (e.status === 429) {
+        if (create) localStorage.removeItem(boxId(id));
+        throw e;
+      }
       if (e.message !== "ID already taken")
         throw Error("Registration incomplete. Unlock this ID to retry.");
       try {
@@ -260,6 +269,7 @@ async function login(id, pass, create, file) {
   $("inbox").hidden = false;
   render();
   await sync();
+  if (firstLogin) isolation();
 }
 $("auth").onsubmit = (e) => {
   e.preventDefault();
@@ -873,7 +883,9 @@ function settings() {
     ),
   ];
   if (!$("inbox").hidden) {
-    if (linkSupported) items.unshift(button("Link a browser", linkDialog));
+    if (linkSupported)
+      items.unshift(button("Link a browser", linkDialog, "secondary"));
+    items.unshift(button("Isolation tutorial", isolation, "secondary"));
     const provider = node("p", "", "hint");
     items.push(
       button(
@@ -934,7 +946,12 @@ function settings() {
       ),
     );
   }
-  modal("Browser & privacy", ...items, button("Run checks again", settings));
+  modal(
+    "Browser & privacy",
+    ...items,
+    button("Run checks again", settings),
+    legalLinks(),
+  );
 }
 
 $("room").onclick = () => run(roomSettings);
@@ -1103,5 +1120,58 @@ function linkDialog() {
       $("modal").close();
       notify("Use Link this browser on your other device.");
     }),
+  );
+}
+
+function legalLinks() {
+  const links = node("nav", "", "legalLinks");
+  for (const [text, href] of [
+    ["Privacy Policy", "privacy.html"],
+    ["Terms of Service", "terms.html"],
+  ]) {
+    const a = node("a", text);
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    links.append(a);
+  }
+  return links;
+}
+
+function isolation() {
+  modal(
+    "Isolation tutorial",
+    node("strong", "01   Separate your browsing", "step"),
+    node(
+      "p",
+      "Use a dedicated browser profile with no extensions. Visit only LurkChat in that profile. Other scripts on this site share its storage. Browser checks can miss injected code.",
+    ),
+    node("strong", "02   Protect this device", "step"),
+    node(
+      "p",
+      "Turn on a one-minute idle lock, pad direct messages to hide their length and switch off read receipts. Use a unique password. Protect any exported vault like a copy of your account.",
+    ),
+    node("strong", "03   Verify who can read", "step"),
+    node(
+      "p",
+      "Compare the entire fingerprint with each contact outside the app. Anyone with the Global Chat key can read the room. Keep that key private.",
+    ),
+    node(
+      "p",
+      "These settings apply here. Other linked devices keep their settings. Cloudflare still sees network and traffic data.",
+      "hint",
+    ),
+    button("Apply privacy settings", async () => {
+      user.idleMinutes = 1;
+      user.receipts = false;
+      user.padded = true;
+      lastActivity = Date.now();
+      for (const item of user.messages) item.receiptPending = false;
+      await save();
+      $("modal").close();
+      notify("1-minute lock on · Padding on · Read receipts off");
+    }),
+    button("Review settings", settings, "secondary"),
+    button("Skip for now", () => $("modal").close(), "link"),
   );
 }

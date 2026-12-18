@@ -51,3 +51,9 @@ The browser decrypts matching posts from the latest 50 visible feed entries acro
 DM settings offer Hybrid and Hybrid + padding. Both use X-Wing HPKE. Padding sets a fixed 16 KB encrypted payload before the authentication tag. Optional encrypted receipts apply to new messages while enabled. Sent means accepted by the relay. Read means the recipient’s client reported the message appearing in a focused chat. Receipts require available prekeys and compatible clients. Use a random ID if you do not want your name in the server directory.
 
 Open **Settings & browser checks** after unlocking, or use **Privacy & security → Check browser** before signing in. The page checks secure context, Web Crypto, browser locks and observable script changes. Signed-in users can ask their own relay for the network provider and choose a vault idle timer. Browser checks cannot certify VPN use, inspect all extensions or prove that this page is safe. No third-party IP lookup is used.
+
+## Privacy and abuse controls
+
+First registration opens the **Isolation tutorial**. The optional preset sets a one-minute idle lock, enables padded DMs and clears pending read receipts while disabling future ones. It only changes this browser. The tutorial is available again in Settings. The [privacy notice](public/privacy.html) and [terms](public/terms.html) cover the lurk.baby deployment and link to the host's policies. Other operators must replace these notices with their own before hosting.
+
+Each public IP has two successful signup slots on the updated API, starting when enforcement is deployed. Existing accounts are unaffected. Shared networks share the allowance. The per-minute limits are 180 API requests, 10 signup attempts and 40 combined direct message, room post and report attempts. Room posts also have a five-second per-account cooldown. See [DEPLOY.md](DEPLOY.md) for operational constraints.

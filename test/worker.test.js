@@ -15,6 +15,8 @@ function fixture() {
     prepare(sql) {
       const statement = db.prepare(sql);
       return {
+        run: () => statement.run(),
+        first: (col) => statement.get()?.[col],
         bind(...args) {
           return {
             first: (col) =>
@@ -40,6 +42,7 @@ function fixture() {
         headers: {
           "content-length": String(Buffer.byteLength(body)),
           "content-type": "application/json",
+          "CF-Connecting-IP": "192.0.2.1",
           ...headers,
         },
       }),
@@ -165,4 +168,37 @@ test("encrypted device journal is signed, idempotent and isolated per account", 
   assert.deepEqual((await sync(a, state.events[0].seq)).events, []);
   assert.deepEqual((await sync(b, 0)).events, []);
   assert.equal((await call(signedRequest(a, "sync"))).events, undefined);
+});
+
+test("IP signup slots count successful registrations only and rate limits cover malformed input", async () => {
+  const call = fixture(),
+    users = ["alice", "bobby", "charlie"].map(identity);
+  const register = (u, status = 200, headers) =>
+    call(signedRequest(u, "register", { pk: u.pk }), status, headers);
+  await register(users[0]);
+  await register(users[0], 409);
+  await register(users[1]);
+  await register(users[2], 429, { "X-Forwarded-For": "203.0.113.1" });
+  await register(users[2], 200, { "CF-Connecting-IP": "192.0.2.2" });
+  await call(signedRequest(users[0], "sync"));
+  for (let i = 0; i < 6; i++) await register(users[0], 409);
+  await register(users[0], 429);
+  const isolated = { "CF-Connecting-IP": "192.0.2.3" };
+  for (let i = 0; i < 180; i++) await call("{", 400, isolated);
+  await call("{", 429, isolated);
+  await call(signedRequest(users[1], "sync"));
+});
+
+test("message and report attempts share a separate window and missing edge IP fails closed", async () => {
+  const call = fixture(),
+    user = identity("alice");
+  await call({}, 503, { "CF-Connecting-IP": "" });
+  await call(signedRequest(user, "register", { pk: user.pk }));
+  for (let i = 0; i < 40; i++)
+    await call(
+      signedRequest(user, i % 2 ? "report" : "send", { peer: user.id }),
+      400,
+    );
+  await call(signedRequest(user, "globalPost", {}), 429);
+  await call(signedRequest(user, "sync"));
 });

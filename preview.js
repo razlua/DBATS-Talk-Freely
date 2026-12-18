@@ -29,6 +29,8 @@ await db.exec(
 );
 const types = new Map([
   ["index.html", "text/html"],
+  ["terms.html", "text/html"],
+  ["privacy.html", "text/html"],
   ["style.css", "text/css"],
   ["app.js", "text/javascript"],
   ["bat.svg", "image/svg+xml"],
@@ -51,6 +53,7 @@ createServer(async (req, res) => {
         headers: {
           "Content-Type": req.headers["content-type"] || "",
           Origin: origin,
+          "CF-Connecting-IP": req.socket.remoteAddress,
         },
       });
       res

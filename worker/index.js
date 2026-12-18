@@ -1,3 +1,4 @@
+import { limitContext } from "./limits.js";
 import {
   validId,
   uuid,
@@ -22,10 +23,15 @@ function binary(s, n) {
     throw new Failure(400, "Invalid encoding");
   }
 }
-async function handle(req, db) {
+async function handle(req, env) {
+  const db = env.DB;
   check(req.method === "POST", 405);
   check(req.headers.get("content-type") === "application/json", 415);
   check(Number(req.headers.get("content-length") ?? Infinity) <= 100000, 413);
+  const limits = await limitContext(req, env);
+  check(limits, 503, "Unable to verify the network address.");
+  const slow = "Too many requests. Try again in one minute.";
+  check(await limits.allow("all", 180), 429, slow);
   const r = await req.json().catch(() => null);
   check(
     r &&
@@ -38,6 +44,9 @@ async function handle(req, db) {
       Object.getPrototypeOf(r.data) === Object.prototype,
   );
   const { id, op, data: d } = r;
+  if (op === "register") check(await limits.allow(op, 10), 429, slow);
+  if (op === "send" || op === "globalPost" || op === "report")
+    check(await limits.allow("posts", 40), 429, slow);
   const sql = (q, ...args) => db.prepare(q).bind(...args);
   const changed = async (stmt) => (await stmt.run()).meta.changes > 0;
   const lookup = async (name) =>
@@ -49,11 +58,13 @@ async function handle(req, db) {
     "Invalid account signature",
   );
   if (op === "register") {
-    check(
-      await changed(sql("INSERT OR IGNORE INTO users VALUES(?,?)", id, pk)),
-      409,
-      "ID already taken",
-    );
+    if (!(await limits.register(id, pk))) {
+      check(!(await lookup(id)), 409, "ID already taken");
+      throw new Failure(
+        429,
+        "Two accounts already created from this IP. Sign in to an existing account.",
+      );
+    }
     return { ok: true };
   }
   check(
@@ -319,8 +330,10 @@ export default {
     if (req.method === "OPTIONS")
       return new Response(null, { headers, status: 204 });
     try {
-      return Response.json(await handle(req, env.DB), { headers });
+      return Response.json(await handle(req, env), { headers });
     } catch (e) {
+      if (e.status === 429 && e.message.startsWith("Too many"))
+        headers["Retry-After"] = "60";
       return Response.json(
         { error: e instanceof Failure ? e.message : "Service unavailable" },
         { headers, status: e instanceof Failure ? e.status : 500 },
